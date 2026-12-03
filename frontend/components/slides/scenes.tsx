@@ -167,7 +167,7 @@ const VS: [string, string, string, string, string][] = [
   ["Move to another pool, come back by your rule", "—", "—", "—", "Yes"],
   ["Your own condition, as a contract", "—", "—", "—", "Yes"],
   ["Replay the whole strategy first", "—", "—", "—", "Yes"],
-  ["Exits and limit orders inside the swap itself", "—", "—", "—", "Yes, our hook"],
+  ["Exits inside the swap itself", "Revert’s v4 hook", "—", "—", "Yes, by group"],
   ["Audited, on mainnet", "Yes", "Yes", "Yes", "Not yet"],
 ];
 
@@ -515,8 +515,8 @@ function Landscape() {
     ["What you can set", "Presets (Revert, Krystal); price and time exits (KyberSwap)", "Your own strategy: conditions, steps, moves to another pool and back, your own condition contract"],
     ["Positions you already hold", "Yes", "Not yet: create it through Alucard"],
     ["Where it runs", "The platform’s own vaults or pools", "Any Uniswap v4 pool of listed tokens, with or without our hook"],
-    ["What it trusts", "The pool price, or the operator", "A pool’s price only near Chainlink; no step sells into a push"],
-    ["Who runs it", "The platform’s own bot", "Any keeper, paid the fee you set"],
+    ["What it trusts", "Often the pool price, or the operator", "A pool’s price only near Chainlink; no step sells into a push"],
+    ["Who runs it", "Usually the platform’s own bot", "Any keeper, paid the fee you set"],
     ["Before you commit", "No replay of your strategy", "Replay on real history, exactly as the contract runs"],
   ];
   return (
@@ -577,7 +577,7 @@ export const SLIDES: Slide[] = [
     id: "compare",
     title: "How it compares",
     C: Why,
-    notes: "I looked for a way to do this. Revert and Krystal give presets: exit, re-range, compound. KyberSwap’s Smart Exit only exits, on price and time. Vaults run someone else’s strategy. We found none that moves into another pool and comes back by your own rule, takes your own condition contract, replays the whole strategy first, or does it inside the swap. They are audited and on mainnet; we are not yet.",
+    notes: "I looked for a way to do this. Revert and Krystal give presets: exit, re-range, compound. KyberSwap’s Smart Exit only exits, on price and time. Vaults run someone else’s strategy. We found none that moves into another pool and comes back by your own rule, takes your own condition contract, or replays the whole strategy first. Exits inside swaps are not only ours: Revert’s v4 hook exits single positions there; ours withdraws a whole group at once. They are audited and on mainnet; we are not yet.",
   },
   {
     id: "hook",

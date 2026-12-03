@@ -134,7 +134,7 @@ function HowItWorks() {
               A swap moves the price. <em>The hook acts on it.</em>
             </h2>
             <p className="lo-about-p">
-              Elsewhere, an exit waits for a bot to notice. Our Uniswap v4 hook runs inside every swap in its pools, so your exit happens as the price gets there,
+              Our Uniswap v4 hook runs inside every swap in its pools, so a price exit does not have to wait for a bot: it is withdrawn as the price gets there,
               checked against Chainlink.
             </p>
           </div>

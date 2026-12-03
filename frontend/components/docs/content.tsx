@@ -224,7 +224,7 @@ export const SECTIONS: DocSection[] = [
         </Callout>
         <Callout kind="warn" title="Good to know">
           You receive the tokens the range holds at that moment; they are not swapped to one token. Someone can fill the queue of one price level by putting
-          $100 or more into each group ahead of yours (and can take it back later), which delays your exit to later swaps or a <code>run</code> call. A swap that crosses an exit needs a higher gas limit, and
+          $100 or more into each group ahead of yours (and can take it back later), which delays your exit to later swaps or a <code>run</code> call. Limit orders fill first in the same 3 runs and only need 0.1% of the pool&apos;s active liquidity, so in a thin pool small ones can delay it too. A swap that crosses an exit needs a higher gas limit, and
           fails instead of skipping the exit when it has too little.
         </Callout>
         <Dev>
@@ -233,7 +233,7 @@ export const SECTIONS: DocSection[] = [
             <code>onSwap</code>, which walks a tick bitmap of levels between the ticks before and after the swap, runs each group with one{" "}
             <code>modifyLiquidity</code> and keeps the proceeds as ERC-6909 claims in the PoolManager. Fees go to the LPs who were in when they were earned (a
             fee-per-liquidity counter). Groups at a level are run first come, first run. A swap through a pool with nothing waiting pays about 10k gas less than
-            through one with groups waiting; a run costs about 190k gas, whatever the number of LPs (<code>test/SharedGas.t.sol</code>). On Ethereum Sepolia, which already charges more for
+            through one with groups waiting; a run adds about 240k gas, whatever the number of LPs (<code>test/SharedGas.t.sol</code>). On Ethereum Sepolia, which already charges more for
             writing state, a run costs more: the first real one took the whole swap to 672k gas.
           </p>
         </Dev>
@@ -621,7 +621,7 @@ paid  : to msg.sender, in the pool's two tokens; everything else to the owner`}<
             <tr><td>An own condition contract that misbehaves</td><td>It is called read-only with 200,000 gas; a revert, a write, running out of gas or any answer but a clean true means “not now”. It only decides when: it cannot move money or skip a guard.</td></tr>
             <tr><td>A strategy that loops or cannot run</td><td>The contract validates every side and every move on creation and update (<code>Rules.checkSide</code>, <code>checkLegs</code>), the same rules the builder shows.</td></tr>
             <tr><td>A stale feed, or an L2 sequencer outage</td><td>A feed older than its heartbeat (plus slack), non-positive or reverting gives no price, and no step runs; with a sequencer uptime feed set, nothing runs while it is down or in the hour after. Cancelling never checks prices.</td></tr>
-            <tr><td>The admin changing feeds or bands to steer or pause</td><td>Every change of a listed token&apos;s feed or of a band, tighter or looser, waits two days after it is announced, so owners can leave first. The default band can never be switched off.</td></tr>
+            <tr><td>The admin changing feeds or bands to steer or pause</td><td>Every change of a listed token&apos;s feed or of a band, tighter or looser, waits two days after it is announced, so owners can leave first. The default band can never be switched off. Known limit: once an announced removal is applied, the token can be listed again at once with any feed, and feed and band announcements never expire; before mainnet, relisting will be delayed, announcements will expire and the admin will be a multisig.</td></tr>
             <tr><td>Two stablecoins drifting 1.5% apart unnoticed</td><td>Pairs of stablecoins have their own band of about 0.5% (50 ticks); other pairs use about 2% (200 ticks).</td></tr>
           </tbody>
         </table>
@@ -726,7 +726,7 @@ paid  : to msg.sender, in the pool's two tokens; everything else to the owner`}<
               <td>
                 <code>PriceFeeds</code>
               </td>
-              <td>The token list: each token’s Chainlink feed (changes wait 2 days), and how far a pool may be from Chainlink.</td>
+              <td>The token list: each token’s Chainlink feed (changes wait 2 days after they are announced, with a known limit, see Safety and limits), and how far a pool may be from Chainlink.</td>
             </tr>
             <tr>
               <td>
@@ -1151,7 +1151,7 @@ fee earned = L_position × overlap_fraction × Δ × fee / (1 − fee)
                 ["Rules.tickOf(index) → (ok, tick)", "A pool's tick, and whether it is near Chainlink (what conditions read)."],
                 ["Rules.checkPrice(key)", "Reverts PriceMoved unless the pool's price is near Chainlink's."],
                 ["Rules.encode(side) / decode(word)", "Pack or unpack a side."],
-                ["PriceFeeds.setMaxDeviationTicks(ticks)", "Owner. How far a pool's price may be from Chainlink for steps to run (0 = not checked, tests only)."],
+                ["PriceFeeds.setMaxDeviationTicks(ticks)", "Owner. How far a pool's price may be from Chainlink for steps to run Once locked (as on both testnets), 0 is refused and changes wait 2 days."],
               ] as [string, string][]
             ).map(([f, d]) => (
               <tr key={f}>
@@ -1194,7 +1194,7 @@ fee earned = L_position × overlap_fraction × Δ × fee / (1 − fee)
                 ["claim(id, to)", "After the exit: your part of the tokens and fees."],
                 ["run(id)", "Exit a crossed group that swaps left. Its gas is refunded."],
                 ["refunds(payer, token) / claimRefund(token, to)", "Gas refunds for swaps and runs you paid for, kept for you until you collect them."],
-                ["refundFor(token0, token1, amount0, amount1, gasUsed)", "The refund: gas at the block's base fee (Chainlink prices), at most 0.1% of the amounts; none without fresh prices."],
+                ["refundFor(token0, token1, amount0, amount1, gasUsed)", "The refund: gas at the block's base fee (Chainlink prices), at most 0.1% of the amounts. It leaves out the chain's storage refunds, so it can be about 15-20% above the gas paid at the base fee; none without fresh prices."],
                 ["refresh(id)", "List or unlist a group for swaps by its value today ($100)."],
                 ["bucketInfo(id) / bucketsOf(owner) / shares(id, owner) / claimable(id, owner) / canRun(id)", "What a group holds and who owns it."],
               ] as [string, string][]

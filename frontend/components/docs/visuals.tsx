@@ -81,7 +81,7 @@ export function Architecture() {
         {box(20, 240, 150, "Swapper", "trades through a router")}
         {box(270, 60, 190, "ConditionalOrders", "holds positions with a strategy", true)}
         {box(270, 150, 190, "Rules", "conditions · checks · price math")}
-        {box(540, 260, 160, "PriceFeeds", "Chainlink list · 2-day timelock")}
+        {box(540, 260, 160, "PriceFeeds", "Chainlink list · 2-day notice")}
         {arrow("M365 116 L365 148", "asks", 382, 136)}
         {arrow("M460 190 C 500 200, 510 250, 538 280", "Chainlink", 486, 238)}
         {box(270, 240, 190, "Router / Quoter", "Uniswap periphery")}

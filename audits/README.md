@@ -42,11 +42,15 @@ exactly it, that a broken or gas-burning feed stops nothing, and that it is coll
 ## Accepted
 
 - At most 3 runs per swap, shared with limit fills. $100 or more per group ahead of yours (which its owner can take back)
-  delays your exit to later swaps or a `run`.
-- Gas refunds (added last, reviewed by us, not by the agents above): the payee is `tx.origin`, a bundler for smart
+  delays your exit to later swaps or a `run`. Limit orders fill first and only need 0.1% of the pool's active liquidity,
+  so in a thin pool $3.24 of them took 3 more swaps (found in a later AI review; its test is not in this repo).
+- The admin's 2-day delay has two gaps (found in our own later check): once an announced removal is applied, the token can
+  be listed again at once with any feed; and feed and band announcements never expire. The admin cannot take funds, but a
+  bad feed could let steps run at a manipulated price. Before mainnet: delay relisting, expire announcements, use a multisig.
+- Gas refunds (added last; reviewed since by one more AI agent, nothing above low): the payee is `tx.origin`, a bundler for smart
   accounts; only a payee, never an authority. The measured gas leaves out storage refunds the chain gives back and the
-  refund's own storage write. At least one unit is paid, so where gas is nearly free it can be a little more than the gas,
-  always within 0.1% of what was withdrawn.
+  refund's own storage write. At least one unit is paid, so where gas is nearly free it can be a little more than the gas; leaving out the chain's
+  storage refunds can make it about 15-20% above the gas paid at the base fee. Always within 0.1% of what was withdrawn.
 - Groups under $100 need `run`.
 - About 10k gas more for a swap through a pool with groups waiting.
 - A swap that crosses an exit fails when it has too little gas.
