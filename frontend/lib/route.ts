@@ -3,7 +3,7 @@
 // The user builds both the same way; this picks where the deposit goes.
 import { type Pool, maxUsable, minUsable, priceAtTick, priceRange } from "./pools";
 import { type Lane, type LaneId, type Rules, emptyLane, get } from "./rules";
-import { NO_LOWER, NO_UPPER, levelsFor } from "./shared";
+import { NO_LOWER, NO_UPPER, levelsFor } from "./levels";
 
 export type Route =
   | { by: "hook"; lowerLevel: number; upperLevel: number; low: number | null; high: number | null }

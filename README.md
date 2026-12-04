@@ -42,13 +42,13 @@ Kept current as work lands. Nothing is listed here until it is committed.
 | Part | Status |
 |---|---|
 | Repository set up for the event (this section, `FEEDBACK.md`, AI disclosure) | done |
+| **Agent API** ([`frontend/app/api/v1`](frontend/app/api/v1), [`frontend/lib/agent`](frontend/lib/agent)): `GET /api/v1` (format and examples), `GET /api/v1/pools`, `POST /api/v1/strategies/check`, `POST /api/v1/strategies/replay`, `POST /api/v1/positions/prepare`. Strict JSON in, every refusal with the field's path; replay runs the same engine and request as the app's Backtest; prepare returns unsigned approvals plus `join` or `createOrder` for the owner to sign, and refuses the hook path while the pool's price is away from Chainlink. Checked by [`frontend/scripts/agent-api-check.mjs`](frontend/scripts/agent-api-check.mjs) (17 checks) and by sending the prepared transactions on a Sepolia fork. | done |
 
 ### Planned for the event
 
 Not built yet; each moves to the table above when it is.
 
-- **An interface for agents** (API, MCP server and an agent skill): list pools, check a strategy in plain JSON, explain it,
-  replay it on real history next to a plain position and holding, and prepare the transaction for the LP to sign.
+- **MCP server and agent skill** on top of the agent API above, so an agent can use it without writing HTTP calls.
 - **A research run**: an agent tests many strategies on earlier history, every attempt is recorded, and the final choice
   is scored once on history it has not seen.
 - **A playbook vault**: the LP approves a few exact strategies; an agent may switch between them, never write or change
