@@ -33,7 +33,7 @@ can let an agent run strategies the LP approved, inside limits a contract enforc
 | | |
 |---|---|
 | **Before the event** | Everything up to the git tag [`pre-hackathon`](../../tree/pre-hackathon) (commit `3c9f44e`, 3 December 2026, 22:10 IST, before hacking opened at 22:30 IST). The hook, the vaults, the strategy builder, the backtest engine, the assistant and both testnet deployments. |
-| **During the event** | Every commit after `pre-hackathon`, on the `agents` branch. Diff: [`pre-hackathon...agents`](../../compare/pre-hackathon...agents). |
+| **During the event** | Every commit after `pre-hackathon` (first developed at UHI11, then extended for agents here). Diff: [`pre-hackathon...main`](../../compare/pre-hackathon...main). |
 
 ### Built during the event
 
