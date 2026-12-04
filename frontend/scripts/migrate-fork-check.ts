@@ -16,6 +16,7 @@ import { conditionalOrdersAbi, faucetAbi, rulesAbi, sharedPositionsAbi, testToke
 import { positionManagerAbi } from "../lib/abis-extra";
 import { CORE, POOLS, type Pool, amountsFor, liquidityFor, sqrtFromX96 } from "../lib/pools";
 import { UNISWAP } from "../lib/agent/uniswap";
+import { decodeReview, reviewCalls } from "../lib/review";
 
 const RPC = process.env.RPC_URL ?? "http://127.0.0.1:8546";
 if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(RPC)) throw new Error(`local fork only, got ${RPC}`);
@@ -28,9 +29,12 @@ const wallet = createWalletClient({ chain: CHAIN, transport: http(RPC) });
 const u = UNISWAP[CHAIN.id];
 
 let failures = 0;
-const check = (ok: boolean, what: string) => {
+const check = (ok: boolean, what: string, detail?: unknown) => {
   console.log(`${ok ? "  ok  " : "  FAIL"} ${what}`);
-  if (!ok) failures++;
+  if (!ok) {
+    failures++;
+    if (detail !== undefined) console.log("      ", JSON.stringify(detail).slice(0, 600));
+  }
 };
 
 async function sendRaw(from: Hex, to: Hex, data: Hex, value = 0n, gas?: bigint) {
@@ -153,6 +157,9 @@ async function runMigration(name: string, body: object, p: Pool, oldNft: { addr:
   const before = await Promise.all([bal(p.token0.address, LP), bal(p.token1.address, LP)]);
   let last: Awaited<ReturnType<typeof sendRaw>> | undefined;
   check(!!b.transactions[0].gas, "the close call comes with a gas limit");
+  const link = decodeReview(String(b.review?.url ?? "").split("#")[1] ?? "");
+  const rv = "error" in link ? null : reviewCalls(link.payload, LP);
+  check(!!rv && rv.problems.length === 0 && rv.steps.every((s) => s.kind !== "unknown" && s.problems.length === 0) && /^close(V3|V4)$/.test(rv.steps[0].kind), "its review link reads every call as safe, starting with the close", rv?.steps.map((s) => [s.kind, s.problems]));
   for (const t of b.transactions as { to: Hex; data: Hex; value: string; gas?: string; why: string }[]) last = await sendRaw(LP, t.to, t.data, BigInt(t.value), t.gas ? BigInt(t.gas) : undefined);
   const after = await Promise.all([bal(p.token0.address, LP), bal(p.token1.address, LP)]);
   check(await gone(oldNft.addr, oldNft.abi, oldNft.id), "the Uniswap position NFT no longer exists");
@@ -171,8 +178,17 @@ async function runMigration(name: string, body: object, p: Pool, oldNft: { addr:
     const delta = (Number(after[k] - before[k]) / 10 ** t.decimals) * (t.native ? 1 : 1);
     const gas = t.native ? 0.01 : 0; // native ETH also pays gas
     check(delta >= -gas, `${syms[k]}: the wallet did not pay in more than the old position returned (change ${delta.toFixed(6)})`);
-    const dep = b.into.deposits[syms[k]].expected as number;
-    if (held[syms[k]] > 0) check(dep >= held[syms[k]] * 0.95 || b.into.range.kept === false, `${syms[k]}: the strategy's position holds at least 95% of what the Uniswap one did (${dep.toFixed(6)} of ${held[syms[k]].toFixed(6)})`);
+  }
+  // what the new position holds of each token, as a share of what the old one held. At the same price the two match
+  // (about 2% held back, plus fees). When the Alucard pool's price differs from the old pool's, the same range takes a
+  // different mix: the position fills up to one token and the rest of the other comes back to the wallet (checked
+  // above), and the API must say why (its price-gap warning)
+  const share = syms.map((s) => (held[s] > 0 ? (b.into.deposits[s].expected as number) / held[s] : 1));
+  const gapWarned = (b.warnings as string[]).some((w) => w.includes("prices are") && w.includes("apart"));
+  if (b.into.range.kept !== false) {
+    check(Math.max(...share) >= 0.95, `the strategy's position takes at least 95% of one token (${syms.map((s, k) => `${s} ${(share[k] * 100).toFixed(1)}%`).join(", ")})`);
+    const short = syms.filter((_, k) => share[k] < 0.95);
+    if (short.length) check(gapWarned, `less of ${short.join(", ")} goes in, and the API warns that the two pools' prices differ`, b.warnings);
   }
   return b;
 }

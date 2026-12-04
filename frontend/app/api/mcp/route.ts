@@ -2,6 +2,7 @@
 // e.g. `claude mcp add --transport http alucard https://<host>/api/mcp`. Tools: lib/agent/mcp.ts.
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CORS, limited, options } from "@/lib/agent/http";
+import { appOrigin } from "@/lib/agent/handlers";
 import { makeServer } from "@/lib/agent/mcp";
 
 export const runtime = "nodejs";
@@ -18,7 +19,7 @@ const withCors = (res: Response) => {
 export async function POST(req: Request) {
   const busy = limited(req, "mcp", 120);
   if (busy) return busy;
-  const server = makeServer();
+  const server = makeServer(appOrigin(req));
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   try {

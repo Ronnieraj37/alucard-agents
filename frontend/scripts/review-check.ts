@@ -1,0 +1,92 @@
+// The review page's reader (lib/review.ts), checked the way an attacker would try it: links made by the API read
+// cleanly, and a link that was edited to pay someone else, approve a stranger, call an unknown contract or send extra
+// ETH is refused. Run with the API up (it asks it for real links first):
+//   API=http://localhost:3100 npx tsx scripts/review-check.ts
+import { encodeAbiParameters, encodeFunctionData, getAddress, maxUint256, type Hex } from "viem";
+import { positionManagerAbi } from "../lib/abis-extra";
+import { testTokenAbi } from "../lib/generated/abis";
+import { CHAIN_ID } from "../lib/chain";
+import { CORE, POOLS } from "../lib/pools";
+import { decodeReview, encodeReview, reviewCalls, type ReviewPayload } from "../lib/review";
+
+const API = process.env.API ?? "http://localhost:3100";
+const OWNER = getAddress("0x00000000000000000000000000000000000a9e17");
+const THIEF = getAddress("0x000000000000000000000000000000000000dead");
+let failures = 0;
+const check = (ok: boolean, what: string, detail?: unknown) => {
+  console.log(`${ok ? "  ok  " : "  FAIL"} ${what}`);
+  if (!ok) {
+    failures++;
+    if (detail !== undefined) console.log("      ", JSON.stringify(detail).slice(0, 600));
+  }
+};
+const read = (p: ReviewPayload, signer?: string) => {
+  const d = decodeReview(encodeReview(p.chainId, p.from, p.txs));
+  if ("error" in d) throw new Error(d.error);
+  return reviewCalls(d.payload, signer);
+};
+const clean = (r: ReturnType<typeof reviewCalls>) => r.problems.length === 0 && r.steps.every((s) => s.problems.length === 0 && s.kind !== "unknown");
+
+async function main() {
+  console.log("links the API makes");
+  const usdc = POOLS.find((p) => p.name === "WBTC_USDC_3000")!;
+  const res = await fetch(`${API}/api/v1/positions/prepare`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ pool: usdc.index, owner: OWNER, amount: { token: "quote", amount: 500 }, strategy: { down: { trigger: { kind: "leave" }, actions: [{ kind: "withdraw", pct: 100 }, { kind: "convert", to: "quote" }] } } }),
+  }).then((r) => r.json());
+  check(res.ok && typeof res.review?.url === "string" && res.review.url.includes("/sign#"), "prepare returns a review link", res.review ?? res);
+  const frag = String(res.review?.url ?? "").split("#")[1] ?? "";
+  const d = decodeReview(frag);
+  check(!("error" in d), "the link reads back");
+  if (!("error" in d)) {
+    const r = reviewCalls(d.payload, OWNER);
+    check(clean(r), "every call in it is recognised and safe", r);
+    check(r.steps.at(-1)?.kind === "openKeepers", "it ends by opening the order keepers run");
+    const text = r.steps.at(-1)!.lines.join(" ");
+    check(/Strategy: .*(below|falls|leaves)/i.test(text) && /USDC/.test(text), "the page says the strategy in words, from the call itself", r.steps.at(-1)!.lines);
+    check(reviewCalls(d.payload, THIEF).problems.some((p) => p.includes("Connect that wallet")), "another wallet is told it is not the one these are for");
+  }
+
+  console.log("\nedited links");
+  const t0 = POOLS.find((p) => !p.token0.native)!.token0;
+  const approve = (spender: Hex) => ({ to: t0.address, data: encodeFunctionData({ abi: testTokenAbi, functionName: "approve", args: [spender, maxUint256] }), value: "0" });
+  const base = (txs: ReviewPayload["txs"]): ReviewPayload => ({ v: 1, chainId: CHAIN_ID, from: OWNER, txs });
+
+  check(clean(read(base([approve(CORE.conditionalOrders)]))), "an approval to ConditionalOrders is fine");
+  const stranger = read(base([approve(THIEF)]));
+  check(stranger.steps[0].problems.length > 0, "an approval to anyone else is refused");
+
+  const close = (to: Hex) => {
+    const burn = encodeAbiParameters([{ type: "uint256" }, { type: "uint128" }, { type: "uint128" }, { type: "bytes" }], [42n, 0n, 0n, "0x"]);
+    const take = encodeAbiParameters([{ type: "address" }, { type: "address" }, { type: "address" }], [POOLS[0].key.currency0, POOLS[0].key.currency1, to]);
+    const unlock = encodeAbiParameters([{ type: "bytes" }, { type: "bytes[]" }], ["0x0311", [burn, take]]);
+    return { to: CORE.positionManager, data: encodeFunctionData({ abi: positionManagerAbi, functionName: "modifyLiquidities", args: [unlock, maxUint256] }), value: "0" };
+  };
+  check(clean(read(base([close(OWNER)]))), "closing a Uniswap v4 position to the owner is fine");
+  check(read(base([close(THIEF)])).steps[0].problems.some((p) => p.includes("not to you")), "closing it to someone else is refused");
+
+  const other = (actions: Hex) => {
+    const unlock = encodeAbiParameters([{ type: "bytes" }, { type: "bytes[]" }], [actions, []]);
+    return { to: CORE.positionManager, data: encodeFunctionData({ abi: positionManagerAbi, functionName: "modifyLiquidities", args: [unlock, maxUint256] }), value: "0" };
+  };
+  check(read(base([other("0x01")])).steps[0].kind === "unknown", "any other PositionManager action is refused");
+  check(read(base([{ to: THIEF, data: "0x", value: "1000" }])).steps[0].kind === "unknown", "a call to an unknown address is refused");
+  check(read(base([{ ...approve(CORE.conditionalOrders), value: "1" }])).steps[0].problems.length > 0, "an approval that sends ETH is refused");
+
+  if (!("error" in d)) {
+    const open = d.payload.txs.at(-1)!;
+    check(read(base([{ ...open, value: "1000000000000000000000" }])).steps[0].problems.length > 0, "opening an ERC-20 pool while sending ETH is refused");
+  }
+  check(read({ ...base([approve(CORE.conditionalOrders)]), chainId: 1 }).problems.length > 0, "a link for another chain says so");
+  check("error" in decodeReview("not-a-link"), "a damaged link is refused");
+  check("error" in decodeReview(encodeReview(CHAIN_ID, OWNER, Array(9).fill(approve(CORE.conditionalOrders)))), "a link with too many calls is refused");
+
+  console.log(failures ? `\n${failures} FAILED` : "\nall passed");
+  process.exit(failures ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

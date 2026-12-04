@@ -2,7 +2,7 @@
 // without writing HTTP. Stateless: every request gets a fresh server, so it runs on serverless functions.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { FORMAT, HONESTY, type Result, WHAT, check, migrate, pools, prepare, replay, research, verify } from "./handlers";
+import { FORMAT, HONESTY, type Result, WHAT, check, migrate, pools, prepare, replay, research, verify, withReview } from "./handlers";
 import { SELECT_RULES } from "./research";
 
 const INSTRUCTIONS = `${WHAT}
@@ -13,7 +13,8 @@ to see many periods rather than one. To choose between several strategies, use r
 history and scores the choice on held-out history, which keeps you from fitting the past. If the owner wants it, prepare_open_position returns unsigned transactions for
 the owner's wallet; never present them as sent. If the owner already has a Uniswap position (a v3 or v4 position NFT),
 prepare_migrate_position closes it on Uniswap's contract and reopens the same tokens with the strategy, keeping its
-range unless you send one. Both report exitCost: what the strategy's swaps would cost at the pool's depth today.
+range unless you send one. Both return review.url: give the owner that link to read and sign the calls in the app
+(never ask them to paste calldata into a wallet). Both report exitCost: what the strategy's swaps would cost at the pool's depth today.
 
 ${HONESTY} Never tell the owner a strategy will earn or beat holding.`;
 
@@ -35,7 +36,7 @@ const bodyOf = (args: Record<string, unknown>) => Object.fromEntries(Object.entr
 
 const READ = { readOnlyHint: true, openWorldHint: true } as const;
 
-export function makeServer() {
+export function makeServer(origin = "http://localhost:3000") {
   const s = new McpServer({ name: "alucard", version: "1.0.0" }, { instructions: INSTRUCTIONS });
 
   s.registerTool(
@@ -138,7 +139,7 @@ export function makeServer() {
       },
       annotations: READ,
     },
-    async (args) => reply(await prepare(bodyOf(args))),
+    async (args) => reply(withReview(await prepare(bodyOf(args)), origin)),
   );
 
   s.registerTool(
@@ -157,7 +158,7 @@ export function makeServer() {
       },
       annotations: READ,
     },
-    async (args) => reply(await migrate(bodyOf(args))),
+    async (args) => reply(withReview(await migrate(bodyOf(args)), origin)),
   );
 
   return s;

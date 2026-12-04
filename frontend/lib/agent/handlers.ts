@@ -23,6 +23,7 @@ import {
   ticksFor,
 } from "./core";
 import { SELECT_RULES, type SelectRule, readCandidates, runResearch, verifyReport } from "./research";
+import { encodeReview } from "../review";
 import { prepareMigrate, readSource, targetsFor } from "./migrate";
 import { ACTION_KINDS, type Problem, type RangeInput, TRIGGER_KINDS, readAdvanced, readRange, readRules } from "./schema";
 
@@ -248,6 +249,17 @@ export async function prepare(x: In): Promise<Result> {
   } catch (e) {
     return refusal([{ path: "", message: `could not read the chain: ${(e as Error).message.split("\n")[0]}` }], 503);
   }
+}
+
+/** The app's address for links (the review page): PUBLIC_APP_URL if set, else the address the request came to. */
+export const appOrigin = (req: Request) => (process.env.PUBLIC_APP_URL ?? new URL(req.url).origin).replace(/\/$/, "");
+
+/** Add a link to the app's review page, where the owner reads what each call does and sends them from their wallet. */
+export function withReview(r: Result, origin: string): Result {
+  const b = r.body as { ok?: boolean; chainId?: number; from?: string; transactions?: { to: string; data: string; value: string; gas?: string }[] };
+  if (!b.ok || !b.transactions?.length || !b.from || !b.chainId) return r;
+  const url = `${origin}/sign#${encodeReview(b.chainId, b.from, b.transactions)}`;
+  return { ...r, body: { ...r.body, review: { url, note: "Give the owner this link: the page decodes every call from its data, says what it does, and sends them one by one from their wallet. The transactions are in the #fragment, which is never sent to a server." } } };
 }
 
 // ---------------------------------------------------------------- migrate: an existing Uniswap position under a strategy
