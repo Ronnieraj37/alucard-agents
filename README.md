@@ -42,36 +42,56 @@ Kept current as work lands. Nothing is listed here until it is committed.
 | Part | Status |
 |---|---|
 | Repository set up for the event (this section, `FEEDBACK.md`, AI disclosure) | done |
-| **Agent API** ([`frontend/app/api/v1`](frontend/app/api/v1), [`frontend/lib/agent`](frontend/lib/agent)): `GET /api/v1` (format and examples), `GET /api/v1/pools`, `POST /api/v1/strategies/check`, `POST /api/v1/strategies/replay`, `POST /api/v1/positions/prepare`. Strict JSON in, every refusal with the field's path; replay runs the same engine and request as the app's Backtest; prepare returns unsigned approvals plus `join` or `createOrder` for the owner to sign, and refuses the hook path while the pool's price is away from Chainlink. Checked by [`frontend/scripts/agent-api-check.mjs`](frontend/scripts/agent-api-check.mjs) (17 checks) and by sending the prepared transactions on a Sepolia fork. | done |
-| **MCP server** ([`frontend/app/api/mcp`](frontend/app/api/mcp), [`frontend/lib/agent/mcp.ts`](frontend/lib/agent/mcp.ts)): the same operations as tools (`get_strategy_format`, `list_pools`, `check_strategy`, `replay_strategy`, `prepare_open_position`) over Streamable HTTP, stateless, so any MCP client adds it by URL. The HTTP routes and the tools run the same code ([`frontend/lib/agent/handlers.ts`](frontend/lib/agent/handlers.ts)). Checked with the official MCP client by [`frontend/scripts/mcp-check.mjs`](frontend/scripts/mcp-check.mjs) (10 checks). | done |
-| **Agent skill** ([`skills/alucard-lp-strategies`](skills/alucard-lp-strategies)): teaches an agent the workflow (understand the owner, write two or three candidates, check, replay over many windows, present honestly, prepare only when asked), with the app's 13 strategy templates as JSON recipes and a reading guide for replay results. Works through the MCP tools or `scripts/alucard.sh` over HTTP. Every recipe was checked as accepted on two pools through the API. | done |
+| **Agent API** ([`frontend/app/api/v1`](frontend/app/api/v1), [`frontend/lib/agent`](frontend/lib/agent)): `GET /api/v1` (format and examples), `GET /api/v1/pools`, `POST /api/v1/strategies/check`, `POST /api/v1/strategies/replay`, `POST /api/v1/positions/prepare`, `POST /api/v1/positions/migrate`. Strict JSON in, every refusal with the field's path; replay runs the same engine and request as the app's Backtest; prepare returns unsigned approvals plus `join` or `createOrder` for the owner to sign, and refuses the hook path while the pool's price is away from Chainlink. Checked by [`frontend/scripts/agent-api-check.mjs`](frontend/scripts/agent-api-check.mjs) (26 checks, research and migration included) and by sending the prepared transactions on a Sepolia fork. | done |
+| **MCP server** ([`frontend/app/api/mcp`](frontend/app/api/mcp), [`frontend/lib/agent/mcp.ts`](frontend/lib/agent/mcp.ts)): the same operations as tools (`get_strategy_format`, `list_pools`, `check_strategy`, `replay_strategy`, `run_research`, `verify_research_report`, `prepare_open_position`, `prepare_migrate_position`) over Streamable HTTP, stateless, so any MCP client adds it by URL. The HTTP routes and the tools run the same code ([`frontend/lib/agent/handlers.ts`](frontend/lib/agent/handlers.ts)). Checked with the official MCP client by [`frontend/scripts/mcp-check.mjs`](frontend/scripts/mcp-check.mjs) (13 checks). | done |
+| **Agent skill** ([`plugins/alucard/skills/alucard-lp-strategies`](plugins/alucard/skills/alucard-lp-strategies)): teaches an agent the workflow (understand the owner, write two or three candidates, check, replay over many windows, present honestly, prepare only when asked), with the app's 13 strategy templates as JSON recipes and a reading guide for replay results. Works through the MCP tools or `scripts/alucard.sh` over HTTP. Every recipe was checked as accepted on two pools through the API. | done |
+| **Research run** ([`frontend/lib/agent/research.ts`](frontend/lib/agent/research.ts), `POST /api/v1/research`, MCP `run_research`): an agent sends every candidate and a selection rule in one call; each candidate is replayed on training history only (2026-04-05 to 07-31), the rule picks one, and only that one is replayed on held-out history (08-01 to 10-03) next to no strategy and holding. The signed report lists every trial, refused ones included; `research/verify` detects any edit. The engine's windows now take bounds ([`frontend/api/_engine.py`](frontend/api/_engine.py) `run_windows`), with a test that no training window crosses into the held-out period. | done |
+| **Bring an existing Uniswap position** ([`frontend/lib/agent/migrate.ts`](frontend/lib/agent/migrate.ts), [`frontend/lib/agent/uniswap.ts`](frontend/lib/agent/uniswap.ts), `POST /api/v1/positions/migrate`, MCP `prepare_migrate_position`): an LP who already holds a Uniswap v4 position (PositionManager) or v3 position (NonfungiblePositionManager) puts it under a strategy. The API reads the position from Uniswap's contract, and returns unsigned calls that close it there (v4 `BURN_POSITION` + `TAKE_PAIR`; v3 `decreaseLiquidity` + `collect` + `burn`) and reopen the same tokens in the Alucard pool with those tokens, in the position's own range by default. Checked on a Sepolia fork by [`frontend/scripts/migrate-fork-check.ts`](frontend/scripts/migrate-fork-check.ts): it mints real v4 (including native ETH) and v3 positions, sends exactly what the API returns, and checks that the NFT is gone, the new position is the LP's, holds at least 95% of the old one, and that nothing else of the LP's was taken. | done |
+| **Exit cost from Uniswap's v4 Quoter** ([`frontend/lib/agent/uniswap.ts`](frontend/lib/agent/uniswap.ts) `exitCost`): `prepare` and `migrate` report what a strategy's swaps (convert, re-centre, move with one token) would cost at the pool's depth today: the amount sold at the range edge, what `quoteExactInputSingle` returns, and the pool fee plus price impact. | done |
+| **Claude Code plugin and evals** ([`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json), [`plugins/alucard`](plugins/alucard), [`evals/suites/alucard-lp-strategies`](evals/suites/alucard-lp-strategies)): the skill and the MCP server install as one plugin, in the same layout as Uniswap's [`uniswap-ai`](https://github.com/Uniswap/uniswap-ai) marketplace. The skill now picks up where Uniswap's `liquidity-planner` stops (a position opened and left unmanaged). The Promptfoo eval suite has the shape of `uniswap-ai`'s suites. It has not been run yet: it needs an Anthropic API key. | done |
+| **Playbook vault** ([`src/agents/PlaybookVault.sol`](src/agents/PlaybookVault.sol), tests [`test/PlaybookVault.t.sol`](test/PlaybookVault.t.sol), 20 tests): the LP approves 2 to 8 exact strategies for one position; an agent may only switch it between them (`ConditionalOrders.updateOrder`: the position and its tokens do not move), after a cooldown and within a daily limit. The agent cannot write a rule, take tokens, extend the expiry or change the agent. The cooldown must be at least the longest hold in the book, so a switch can delay a confirmed stop by one cooldown but never block it (tested). The owner can switch freely, set any rule, remove the agent, cancel and withdraw at any time. Not deployed yet. | done |
 
 ### Use it from an agent
 
-Run the app and the replay engine (see [Run it locally](#run-it-locally)), then add the MCP server to your client:
+Run the app and the replay engine (see [Run it locally](#run-it-locally)), then install the plugin (skill and MCP
+server together) in Claude Code:
+
+```
+/plugin install alucard --marketplace Ronnieraj37/alucard-agents
+```
+
+(On Claude Code before 2.1.275: `/plugin marketplace add Ronnieraj37/alucard-agents`, then `/plugin install alucard@alucard`.)
+
+The plugin's MCP server is `$ALUCARD_MCP_URL`, by default `http://localhost:3000/api/mcp`. Or add only the MCP server:
 
 ```bash
 claude mcp add --transport http alucard http://localhost:3000/api/mcp
 ```
 
-To give an agent the workflow as well, copy [`skills/alucard-lp-strategies`](skills/alucard-lp-strategies) into its
+To give another agent the workflow, copy [`plugins/alucard/skills/alucard-lp-strategies`](plugins/alucard/skills/alucard-lp-strategies) into its
 skills folder (for Claude Code, `~/.claude/skills/`). Or call the HTTP API directly; `GET /api/v1` returns the whole strategy format with examples:
 
 ```bash
 curl -s localhost:3000/api/v1/strategies/check -H 'content-type: application/json' -d '{"pool": 1, "strategy": {"down": {"trigger": {"kind": "leave"}, "actions": [{"kind": "withdraw", "pct": 100}]}}}'
 ```
 
-Every tool only reads: `prepare_open_position` returns unsigned transactions, and the owner's wallet sends them. A
+Every tool only reads: `prepare_open_position` and `prepare_migrate_position` return unsigned transactions, and the owner's wallet sends them. A
 public URL comes with the event's deployment.
 
-### Planned for the event
+### Uniswap integration: where to look
 
-Not built yet; each moves to the table above when it is.
+Before the event, Alucard's contracts are a Uniswap v4 hook and vaults that hold v4 positions (see the contract list
+below). Built during the event, these call Uniswap's own contracts directly:
 
-- **A research run**: an agent tests many strategies on earlier history, every attempt is recorded, and the final choice
-  is scored once on history it has not seen.
-- **A playbook vault**: the LP approves a few exact strategies; an agent may switch between them, never write or change
-  one, within a cooldown and a daily limit. The LP can stop the agent, cancel or withdraw at any time.
+| Uniswap contract | What we call | Where |
+|---|---|---|
+| v4 PositionManager | `getPoolAndPositionInfo`, `getPositionLiquidity`, `ownerOf` to read a position; `modifyLiquidities` with `BURN_POSITION` + `TAKE_PAIR` to close it | [`uniswap.ts` L191-L231](frontend/lib/agent/uniswap.ts#L191-L231), [L270-L284](frontend/lib/agent/uniswap.ts#L270-L284) |
+| v4 StateView | `getSlot0`: the price of any v4 pool, not only ours | [`uniswap.ts` L205](frontend/lib/agent/uniswap.ts#L205) |
+| v3 NonfungiblePositionManager, factory, pool | `positions`, `getPool`, `slot0` to read; `multicall(decreaseLiquidity, collect, burn)` to close | [`uniswap.ts` L232-L264](frontend/lib/agent/uniswap.ts#L232-L264), [L285-L295](frontend/lib/agent/uniswap.ts#L285-L295) |
+| v4 Quoter | `quoteExactInputSingle`: what a strategy's swap costs at today's depth | [`uniswap.ts` L305-L369](frontend/lib/agent/uniswap.ts#L305-L369) |
+| v4 PoolManager (through our ConditionalOrders) | the playbook vault's orders hold v4 positions; a switch is `updateOrder` | [`PlaybookVault.sol`](src/agents/PlaybookVault.sol) |
+
+Addresses are Uniswap's own deployments on Sepolia and Unichain Sepolia ([`uniswap.ts` L17-L20](frontend/lib/agent/uniswap.ts#L17-L20)).
 
 Alucard still does not pick strategies or promise returns: agents and LPs decide, and the contracts enforce the limits.
 
