@@ -15,12 +15,18 @@ check("the server gives instructions", /check_strategy/.test(client.getInstructi
 
 const { tools } = await client.listTools();
 const names = tools.map((t) => t.name).sort();
-check("eight tools", JSON.stringify(names) === JSON.stringify(["check_strategy", "get_strategy_format", "list_pools", "prepare_migrate_position", "prepare_open_position", "replay_strategy", "run_research", "verify_research_report"]), names);
+check("eleven tools", JSON.stringify(names) === JSON.stringify(["check_strategy", "get_playbook", "get_strategy_format", "list_pools", "prepare_migrate_position", "prepare_open_position", "prepare_playbook", "prepare_playbook_switch", "replay_strategy", "run_research", "verify_research_report"]), names);
 check("every tool says it only reads", tools.every((t) => t.annotations?.readOnlyHint === true), tools.map((t) => t.annotations));
 
 const call = async (name, args) => {
   const r = await client.callTool({ name, arguments: args });
-  return { isError: !!r.isError, j: r.structuredContent ?? JSON.parse(r.content[0].text) };
+  if (r.structuredContent) return { isError: !!r.isError, j: r.structuredContent };
+  // a call the tool's own schema refuses comes back as plain text, not the API's JSON
+  try {
+    return { isError: !!r.isError, j: JSON.parse(r.content[0].text) };
+  } catch {
+    return { isError: !!r.isError, j: { errors: [{ path: "", message: r.content[0].text }] } };
+  }
 };
 let r = await call("get_strategy_format", {});
 check("the format lists every condition", r.j.format.strategy.triggerKinds.length === 9, r.j);
@@ -51,6 +57,15 @@ r = await call("run_research", { pool: 1, candidates: [{ name: "exit", strategy 
 check("research through MCP returns a signed report", !r.isError && r.j.report.tried === 2 && /^[0-9a-f]{64}$/.test(r.j.signature), r.j);
 const vr = await call("verify_research_report", { report: r.j.report, signature: r.j.signature });
 check("and it verifies", !vr.isError && vr.j.valid === true, vr.j);
+
+r = await call("prepare_playbook", { pool: 1, strategies: [strategy, { down: { trigger: { kind: "trail", trailPct: 5 }, actions: [{ kind: "withdraw", pct: 100 }] } }], agent: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", owner: "0x00000000000000000000000000000000000a9e17", amount: { token: "quote", amount: 500 } });
+check("prepare_playbook returns the owner's calls and a review link, or says there is no factory", (!r.isError && r.j.transactions.length > 0 && r.j.review.url.includes("/sign#")) || (r.isError && r.j.errors[0].message.includes("PlaybookFactory")), r.j);
+r = await call("prepare_playbook", { pool: 1, strategies: [strategy], agent: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", owner: "0x00000000000000000000000000000000000a9e17", amount: { token: "quote", amount: 500 } });
+check("a book of one strategy is refused before it reaches the API", r.isError, r.j);
+r = await call("get_playbook", { vault: "0x00000000000000000000000000000000000b0b17" });
+check("reading an address that is not a vault is a clear refusal", r.isError && r.j.errors[0].path !== undefined, r.j);
+r = await call("prepare_playbook_switch", { vault: "0x00000000000000000000000000000000000b0b17", to: 1 });
+check("switching a vault that does not exist is a clear refusal", r.isError, r.j);
 
 await client.close();
 console.log(failed ? `${failed} failed` : "all passed");

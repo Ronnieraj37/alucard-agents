@@ -19,7 +19,12 @@ const check = (name, cond, detail) => {
 };
 
 const idx = await (await fetch(BASE)).json();
-check("index lists seven endpoints", idx.ok && idx.endpoints.length === 7, idx);
+const endpointPaths = (idx.endpoints ?? []).map((e) => e.path);
+check(
+  "index lists every endpoint, the playbook ones included",
+  idx.ok && ["/api/v1/pools", "/api/v1/strategies/check", "/api/v1/strategies/replay", "/api/v1/research", "/api/v1/positions/prepare", "/api/v1/positions/migrate", "/api/v1/playbooks/prepare", "/api/v1/playbooks/switch"].every((p) => endpointPaths.some((q) => q.startsWith(p))),
+  endpointPaths,
+);
 
 const pools = (await (await fetch(BASE + "/pools")).json()).pools;
 check("pools have a live price and histories", pools.length > 0 && pools.every((p) => p.price > 0 && p.histories.length > 0), pools);

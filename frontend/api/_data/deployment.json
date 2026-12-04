@@ -17,7 +17,10 @@
         "sharedPositions": "0xA57776e1E38d91B240Ddfd494af968dae60874ED",
         "swapRouter": "0x9cD2b0a732dd5e023a5539921e0FD1c30E198Dba",
         "usdcDepegCard": "0x4db67C3F76d6153631Bb0a52d2a09F51d4D8455b",
-        "faucet": "0x5BDF7BbA1EEb414A47761772c92F2c0F66F70746"
+        "faucet": "0x5BDF7BbA1EEb414A47761772c92F2c0F66F70746",
+        "playbookFactory": "0xDFAD89921dAE9C87073b0Faa52513FaF665d52bE",
+        "playbookFactoryBlock": 69557999,
+        "playbookVaultImplementation": "0x63f969d0CaDc0CdcA1863107E8eB87156e2B837a"
       },
       "tokens": {
         "DAI": "0x018b59D2b831955371320812693D54e51E563223",
@@ -119,7 +122,10 @@
         "swapRouter": "0xf13D190e9117920c703d79B5F33732e10049b115",
         "usdcDepegCard": "0x7413758858d1eCEBa0925066b190C70027D0E118",
         "usdtMockFeed": "0x15C8A66A00421D24e7172bf8Cc8CA4E674b8d6E4",
-        "faucet": "0xE991cFD1A6EF2f42CdD2A1633a5605D5ea5d18fF"
+        "faucet": "0xE991cFD1A6EF2f42CdD2A1633a5605D5ea5d18fF",
+        "playbookFactory": "0x0EAeF221a66fb4cb8BF6AA20eEfD3bf6519EB756",
+        "playbookFactoryBlock": 12271223,
+        "playbookVaultImplementation": "0x1bCC6497180E497288149b9E53833545f9d6B0d6"
       },
       "tokens": {
         "DAI": "0x58e283AFE1Db9704EB73cFBB0032b8DEBeC9b719",

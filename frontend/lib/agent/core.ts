@@ -42,7 +42,7 @@ export function historiesFor(p: Pool) {
 
 // ---------------------------------------------------------------- pools and their live state
 
-const client = () => createPublicClient({ chain: CHAIN, transport: http(rpcUrl()) });
+export const client = () => createPublicClient({ chain: CHAIN, transport: http(rpcUrl()) });
 
 /** `nearChainlink`: the pool's price is within its pair's band of Chainlink's (Rules.tickOf). While it is not, the
  * contracts take no deposit into the hook and run no step at it. */
@@ -346,17 +346,24 @@ export async function openTransactions(p: Pool, rules: Rules, ticks: [number, nu
 /** The transactions that open this position with this strategy, unsigned: approvals still missing, then join (the
  * hook runs it) or createOrder (keepers run it). The API never signs; the owner's wallet does, and becomes the owner.
  * Amounts get the app's 2% headroom; liquidity is taken 0.01% under what the tokens buy, as the app does. */
-export async function prepareOpen(p: Pool, rules: Rules, range: RangeInput, adv: Advanced, amt: Amount, owner: `0x${string}`, live: LiveState) {
-  const ticks = ticksFor(p, range, live.price);
+/** What a deposit of `amt` buys in this range at the price now: the liquidity (0.01% under what the tokens buy), the
+ * expected raw amounts, and the most of each token to let the contract take (2% headroom), as the app does. */
+export function sizeDeposit(p: Pool, ticks: [number, number], amt: Amount, live: LiveState) {
   const [tl, tu] = ticks;
   const tok = amt.token === "base" ? p.base : p.quote;
   const L = liquidityFor(live.sqrtPrice, tl, tu, amt.amount * 10 ** tok.decimals, tok.address === p.token0.address);
   if (!isFinite(L) || L <= 0)
     return { field: "amount.token", error: `this range is entirely on one side of the price: it takes only ${amt.token === "base" ? p.quote.symbol : p.base.symbol}; give the amount in that token` };
   const [a0, a1] = amountsFor(live.sqrtPrice, tl, tu, L);
-  const max0 = BigInt(Math.ceil(a0 * 1.02)) + 1n;
-  const max1 = BigInt(Math.ceil(a1 * 1.02)) + 1n;
-  const liquidity = BigInt(Math.floor(L * 0.9999));
+  return { L, a0, a1, max0: BigInt(Math.ceil(a0 * 1.02)) + 1n, max1: BigInt(Math.ceil(a1 * 1.02)) + 1n, liquidity: BigInt(Math.floor(L * 0.9999)) };
+}
+
+export async function prepareOpen(p: Pool, rules: Rules, range: RangeInput, adv: Advanced, amt: Amount, owner: `0x${string}`, live: LiveState) {
+  const ticks = ticksFor(p, range, live.price);
+  const [tl, tu] = ticks;
+  const size = sizeDeposit(p, ticks, amt, live);
+  if ("error" in size) return size;
+  const { L, a0, a1, max0, max1, liquidity } = size;
   const usd = usdValue(p, a0, a1, live.price);
   const open = await openTransactions(p, rules, ticks, adv, owner, live, { liquidity, max0, max1 }, usd);
   if ("error" in open) return open;

@@ -21,3 +21,14 @@ Next, all about more options for LPs (Alucard runs the strategies people bring; 
 - **Moves into lending:** hold the token in an ERC-4626 vault while moved, not only in a pool or the PoolManager.
 - **More conditions:** volatility, pool volume or liquidity, another pool's fee rate ("move to whichever pool pays more").
 - **Alerts:** Telegram or email when a step runs, or waits on the price guard.
+
+Next for playbooks (an agent switches a position between strategies the owner approved; built at ETHGlobal Agentic
+Markets, deployed on both testnets):
+
+- **Signed switches:** the agent signs why it switches (EIP-712: the vault, the strategy, the reason, the evidence it
+  used, such as a research report's hash), and the vault keeps the hash with the switch, so the owner can hold every
+  switch to its stated reason.
+- **Switch receipts:** after each switch, replay the strategy it replaced over the same days, and show the owner what
+  the switch gained or cost. Over time that is the agent's record, measured, not claimed.
+- **Notice with veto:** an owner can ask that switches take effect only after a notice period (say an hour), during
+  which they can veto it from the app or a notification; for owners who want the last word on every change.

@@ -8,7 +8,7 @@
 import { type Hex, decodeAbiParameters, decodeFunctionData, getAddress, isAddress, maxUint256 } from "viem";
 import { CHAIN_ID } from "./chain";
 import { positionManagerAbi } from "./abis-extra";
-import { conditionalOrdersAbi, sharedPositionsAbi, testTokenAbi } from "./generated/abis";
+import { conditionalOrdersAbi, playbookFactoryAbi, sharedPositionsAbi, testTokenAbi } from "./generated/abis";
 import { NO_LOWER, NO_UPPER } from "./levels";
 import { CORE, POOLS, type Pool, fmt, priceAtTick, tokenByAddress } from "./pools";
 import { type ChainPlan, decodeStrategy, describeBack, describeLane } from "./rules";
@@ -49,7 +49,7 @@ export function decodeReview(fragment: string): { payload: ReviewPayload } | { e
 
 // ---------------------------------------------------------------- reading each call
 
-export type Kind = "approve" | "openKeepers" | "openHook" | "closeV4" | "closeV3" | "unknown";
+export type Kind = "approve" | "openKeepers" | "openHook" | "openPlaybook" | "closeV4" | "closeV3" | "unknown";
 
 export type Step = {
   kind: Kind;
@@ -59,7 +59,7 @@ export type Step = {
   problems: string[];
   tx: ReviewTx;
   /** For the page to tell whether it is done already (after a reload, say). */
-  check?: { approve?: { token: Hex; spender: Hex }; nft?: { manager: Hex; tokenId: bigint } };
+  check?: { approve?: { token: Hex; spender: Hex; amount: bigint }; nft?: { manager: Hex; tokenId: bigint } };
 };
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -74,6 +74,7 @@ const rangeText = (p: Pool, tl: number, tu: number) => {
 function spenderName(a: string): string | null {
   if (same(a, CORE.conditionalOrders)) return "ConditionalOrders (keeper-run strategies)";
   if (same(a, CORE.sharedPositions)) return "SharedPositions (exits the hook runs)";
+  if (CORE.playbookFactory && same(a, CORE.playbookFactory)) return "PlaybookFactory (moves it into your new playbook vault)";
   return null;
 }
 
@@ -106,7 +107,7 @@ function readCall(tx: ReviewTx, from: Hex): Step {
         `Let ${name ? name.split(" ")[0] : spender} use your ${token.symbol}`,
         [`Spender: ${name ?? spender}`, `Amount: ${amt === maxUint256 ? "unlimited (the app does the same; you can revoke it any time)" : amount(amt, token)}`, "No tokens move in this step."],
         probs,
-        { approve: { token: token.address, spender } },
+        { approve: { token: token.address, spender, amount: amt === maxUint256 ? maxUint256 / 2n : amt } },
       );
     } catch {
       return unknown(`unreadable call to the ${token.symbol} token`);
@@ -164,6 +165,41 @@ function readCall(tx: ReviewTx, from: Hex): Step {
       ], probs);
     } catch {
       return unknown("unreadable call to SharedPositions");
+    }
+  }
+
+  // a playbook: the owner's own vault, a book of strategies, and an agent that may only switch between them
+  if (CORE.playbookFactory && same(tx.to, CORE.playbookFactory)) {
+    try {
+      const d = decodeFunctionData({ abi: playbookFactoryAbi, data: tx.data });
+      if (d.functionName !== "create") return unknown(`PlaybookFactory.${d.functionName}`);
+      const [agent, cooldown, perDay, book, c] = d.args as unknown as [
+        Hex,
+        number,
+        number,
+        readonly { keeperFeeBps: number; maxSlippage: number; lower: bigint; upper: bigint; condition: Hex }[],
+        { key: Pool["key"]; tickLower: number; tickUpper: number; amount0Max: bigint; amount1Max: bigint; expiry: number; away: { kind: number } },
+      ];
+      const pool = poolOfKey(c.key);
+      if (!pool) return unknown("a playbook in a pool Alucard does not list");
+      const probs: string[] = [];
+      if (value !== 0n && !(pool.token0.native && value <= c.amount0Max)) probs.push("It sends more ETH than the position can take.");
+      if (same(agent, "0x0000000000000000000000000000000000000000")) probs.push("It names no agent.");
+      const strategyLines = book.map((s, i) => {
+        const { rules } = decodeStrategy(pool, pool.index, s.lower, s.upper);
+        const words = [describeLane(pool, "down", rules.down), describeLane(pool, "up", rules.up)].filter(Boolean).join(" ") || "no step";
+        const cond = same(s.condition, "0x0000000000000000000000000000000000000000") ? "" : ` Reads condition contract ${s.condition}.`;
+        return `Strategy ${i}${i === 0 ? " (live first)" : ""}: ${words} Keeper fee ${s.keeperFeeBps / 100}%, swaps stop ${s.maxSlippage / 10}% past the price.${cond}`;
+      });
+      return step("openPlaybook", `Open a playbook in ${pool.label}: ${book.length} strategies you approve, and an agent that switches between them`, [
+        `Range: ${rangeText(pool, c.tickLower, c.tickUpper)}`,
+        `Takes at most ${amount(c.amount0Max, pool.token0)} and ${amount(c.amount1Max, pool.token1)} from your wallet, into a vault only you own`,
+        ...strategyLines,
+        `Agent ${agent} may switch between these strategies only: at most every ${Math.round(Number(cooldown) / 60)} minutes and ${perDay} times a UTC day, never while the live one is acting. It can never move your tokens or write a strategy.`,
+        `Ends ${new Date(Number(c.expiry) * 1000).toISOString().slice(0, 10)}. You can switch, set your own rule, remove the agent, cancel and take everything out at any time.`,
+      ], probs);
+    } catch {
+      return unknown("unreadable call to PlaybookFactory");
     }
   }
 

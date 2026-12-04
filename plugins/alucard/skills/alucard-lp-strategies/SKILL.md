@@ -1,6 +1,6 @@
 ---
 name: alucard-lp-strategies
-description: Write, check, backtest and open automated strategies for Uniswap v4 liquidity positions with Alucard (stop-loss, take-profit, trailing stop, auto re-range, auto-compound, move to another pool and back, ladders), and bring an existing Uniswap v3 or v4 position under one. Use this whenever someone wants to protect, automate, rebalance, re-range, monitor or backtest a Uniswap / concentrated-liquidity LP position, already holds a Uniswap position NFT and asks what to do when the price moves, has just planned or opened a position (for example with Uniswap's liquidity-planner) and needs it managed, wants an agent to manage liquidity within limits they set, or mentions Alucard, even if they don't name the tool.
+description: Write, check, backtest and open automated strategies for Uniswap v4 liquidity positions with Alucard (stop-loss, take-profit, trailing stop, auto re-range, auto-compound, move to another pool and back, ladders), bring an existing Uniswap v3 or v4 position under one, and set up or run a playbook (an agent switches a position between strategies the owner approved, inside limits a contract enforces). Use this whenever someone wants to protect, automate, rebalance, re-range, monitor or backtest a Uniswap / concentrated-liquidity LP position, already holds a Uniswap position NFT and asks what to do when the price moves, has just planned or opened a position (for example with Uniswap's liquidity-planner) and needs it managed, wants an agent to manage liquidity within limits they set (a playbook), is the agent of a playbook vault, or mentions Alucard, even if they don't name the tool.
 ---
 
 # Alucard LP strategies
@@ -18,8 +18,8 @@ up as certainty.
 ## Connecting
 
 Prefer the MCP tools if they are available (`get_strategy_format`, `list_pools`, `check_strategy`,
-`replay_strategy`, `run_research`, `verify_research_report`, `prepare_open_position`, `prepare_migrate_position`).
-They are read-only: nothing signs or moves money. Installed as the `alucard` plugin, the MCP server is
+`replay_strategy`, `run_research`, `verify_research_report`, `prepare_open_position`, `prepare_migrate_position`,
+`prepare_playbook`, `get_playbook`, `prepare_playbook_switch`). They are read-only: nothing signs or moves money. Installed as the `alucard` plugin, the MCP server is
 `$ALUCARD_MCP_URL` (default `http://localhost:3000/api/mcp`).
 
 Without MCP, use the HTTP API through `scripts/alucard.sh` (set `ALUCARD_URL`, default `http://localhost:3000`):
@@ -31,6 +31,9 @@ scripts/alucard.sh replay  request.json
 scripts/alucard.sh research request.json   # {pool, candidates: [{name, strategy}], select?, purpose?}
 scripts/alucard.sh prepare request.json
 scripts/alucard.sh migrate request.json    # {position: {version: "v3"|"v4", tokenId}, strategy, pool?, range?}
+scripts/alucard.sh playbook request.json   # {pool, strategies: [2-8], agent, owner, amount, cooldownMinutes?, maxSwitchesPerDay?}
+scripts/alucard.sh vault 0x...              # read a playbook vault: its book, what is live, what the agent may do now
+scripts/alucard.sh switch  request.json    # {vault, to}: the agent's unsigned switch, or why not now
 scripts/alucard.sh format                   # the full strategy format with examples
 ```
 
@@ -136,7 +139,10 @@ Things to get right:
 ### 6. Prepare transactions (only when the owner asks)
 
 `prepare_open_position` needs `owner` (the address that will sign) and `amount` (`{token: "base" | "quote", amount}`).
-It returns approvals still missing plus `join` or `createOrder`, each with `to`, `data` and `value`. Show the
+It returns approvals still missing plus `join` or `createOrder`, each with `to`, `data` and `value`, and a
+`review.url`: give the owner that link. The page decodes every call from its own data, says in words what it does,
+flags anything unexpected (an unlimited approval, a contract it does not know), and sends the calls one by one from
+the owner's wallet; the transactions travel in the URL's #fragment, which never reaches a server. Show the
 owner what each transaction does, the `deposit` amounts (expected and at most), and the `warnings`. You never sign or
 send them yourself, and you should not describe them as sent. A 409 on the `pool` field means the pool's price is away
 from Chainlink's right now, so the hook takes no deposit; offer to wait or use a keeper-run strategy. A 409 on
@@ -162,3 +168,36 @@ unless you send `range`. Show the owner:
 The first call carries a `gas` limit: tell the owner's wallet to use it. A 409 on `owner` means someone else holds
 the position; a 404 means it does not exist or was already closed; a 409 on `position` with no matching pool means
 Alucard has no pool for that pair (list_pools shows the pairs). Never describe the calls as sent.
+
+### 7. A playbook: an agent switches between strategies the owner approved (only when the owner asks)
+
+Some owners want a strategy that changes with the market (a wide exit while it is calm, a tight stop when it gets
+rough) without writing a new one each time or handing over their keys. A playbook is that: the owner approves a book
+of 2 to 8 exact strategies for one position, and names an agent (an address: you, a bot, a friend) that may only
+switch the live strategy between them. The contract (`PlaybookVault`, one per playbook, owned by the owner alone)
+enforces it:
+
+- the agent can switch to a strategy of the book, and nothing else: it cannot write a rule, move or take tokens,
+  change the expiry or the agent, or cancel;
+- at most once per cooldown (at least 10 minutes) and a daily number of times (1 to 24), both set by the owner;
+- never while the live strategy is acting (one of its sides is true, or its hold is counting): a stop that has
+  triggered runs as approved, the agent cannot dodge it;
+- the owner can switch at once, set any rule by hand (which takes the agent off), remove or replace the agent,
+  collect payouts, and close and take everything out, at any time.
+
+Setting one up: write and check each strategy of the book as in steps 2 to 4 (replay them over the same windows, so
+the owner can compare them), then `prepare_playbook` with the book in order (the first one is live from the start),
+`agent`, `owner`, `amount`, `cooldownMinutes` and `maxSwitchesPerDay`. Strategies must stay in the position's pool
+(no `plan` that moves the money). Show the owner what `agent` says the agent may and may not do, each strategy's explanation and `exitCost`,
+and give them `review.url`. Say plainly what a switch can do: it changes which of their approved rules is live, so it
+can make a stop tighter or looser within the book; it restarts a trailing stop from the price at that moment.
+
+Being the agent: `get_playbook` (or `alucard.sh vault`) says what is live, the book in words, and `agentNow`:
+whether you may switch now, and if not why (cooling down until when, the day's switches used, the live strategy
+acting). Decide with evidence (replays of the book's strategies on recent history, research runs), and switch only
+when it changes something the owner would care about; record why for the owner. `prepare_playbook_switch` returns
+the unsigned `switchTo`, already simulated from the agent's address, or the contract's reason it would fail. Sign it
+with the agent's own key only (the repository's `frontend/scripts/playbook-agent.ts` does this from a terminal).
+Never ask the owner for their key, and never present a switch as advice they must follow: they see every switch
+(the `Switched` event, and the Pool page of the app) and can undo it.
+

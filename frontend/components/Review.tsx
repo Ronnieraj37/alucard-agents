@@ -8,12 +8,12 @@
 import { AlertTriangle, Check, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { type Hex, maxUint256 } from "viem";
+import { type Hex } from "viem";
 import { useAccount, useChainId, usePublicClient, useSendTransaction, useSwitchChain } from "wagmi";
 import { toast } from "@/components/Toasts";
 import { CHAINS, CHAIN_ID, type ChainId, explorerTx, setChain } from "@/lib/chain";
 import { positionManagerAbi } from "@/lib/abis-extra";
-import { withHeadroom } from "@/lib/gas";
+import { TX_GAS_CAP, withHeadroom } from "@/lib/gas";
 import { testTokenAbi } from "@/lib/generated/abis";
 import { type ReviewPayload, type Step, decodeReview, reviewCalls } from "@/lib/review";
 import { explain } from "@/lib/tx";
@@ -43,7 +43,7 @@ export default function Review() {
         </div>
       </div>
       {fragment === null ? null : !fragment ? (
-        <Notice tone="muted" text="This page opens from a link an agent gives you (prepare_open_position or prepare_migrate_position). This one carries no transactions." />
+        <Notice tone="muted" text="This page opens from a link an agent gives you (prepare_open_position, prepare_migrate_position or prepare_playbook). This one carries no transactions." />
       ) : decoded && "error" in decoded ? (
         <Notice tone="rose" text={decoded.error} />
       ) : decoded ? (
@@ -81,7 +81,7 @@ function Steps({ payload }: { payload: ReviewPayload }) {
       steps.map(async (s): Promise<boolean> => {
         if (s.check?.approve) {
           const a = await client.readContract({ address: s.check.approve.token, abi: testTokenAbi, functionName: "allowance", args: [payload.from, s.check.approve.spender] }).catch(() => 0n);
-          return a >= maxUint256 / 2n;
+          return a >= s.check.approve.amount;
         }
         if (s.check?.nft)
           return client
@@ -109,9 +109,11 @@ function Steps({ payload }: { payload: ReviewPayload }) {
       try {
         const req = { account: address as Hex, to: s.tx.to, data: s.tx.data, value: BigInt(s.tx.value) };
         // simulate first: a call that would fail says why here, before the wallet opens
-        const estimate = await client!.estimateGas(req);
+        // ask twice: right after the previous step, a node can still be a block behind (its approval not seen yet)
+        const estimate = await client!.estimateGas(req).catch(() => new Promise((r) => setTimeout(r, 3000)).then(() => client!.estimateGas(req)));
         const given = s.tx.gas ? BigInt(s.tx.gas) : 0n;
-        const gas = withHeadroom(estimate) > given ? withHeadroom(estimate) : given;
+        const want = withHeadroom(estimate) > given ? withHeadroom(estimate) : given;
+        const gas = want > TX_GAS_CAP && estimate <= TX_GAS_CAP ? TX_GAS_CAP : want;
         const hash = await sendTransactionAsync({ ...req, gas });
         setStatus((cur) => cur.map((x, k) => (k === i ? { state: "sending", hash } : x)));
         const id = toast({ tone: "pending", title: `Step ${i + 1}: submitted`, body: "Waiting for the block…", hash });

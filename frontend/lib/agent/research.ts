@@ -161,10 +161,14 @@ export async function runResearch(
 const fmtUsd = (x: number) => `${x >= 0 ? "+" : "−"}$${Math.abs(x).toFixed(2)}`;
 
 /** Whether a report is unchanged since this server signed it (same RESEARCH_SECRET). */
-export function verifyReport(report: unknown, signature: unknown): { valid: boolean; reportId?: string; note?: string } {
+export function verifyReport(report: unknown, signature: unknown): { valid: boolean; reportId?: string; note?: string; caveat?: string } {
   if (!report || typeof report !== "object" || typeof signature !== "string" || !/^[0-9a-f]{64}$/.test(signature)) return { valid: false, note: "give {report, signature} as returned by research" };
   const body = JSON.stringify(report);
   const a = Buffer.from(sign(body), "hex");
   const b = Buffer.from(signature, "hex");
-  return { valid: a.length === b.length && timingSafeEqual(a, b), reportId: createHash("sha256").update(body).digest("hex") };
+  const valid = a.length === b.length && timingSafeEqual(a, b);
+  const reportId = createHash("sha256").update(body).digest("hex");
+  // without RESEARCH_SECRET each server instance signs with its own random key: say so rather than call the report edited
+  if (!valid && !process.env.RESEARCH_SECRET) return { valid, reportId, caveat: "this server has no RESEARCH_SECRET set, so only the instance that signed a report can verify it: a report that fails here may be unchanged" };
+  return { valid, reportId };
 }

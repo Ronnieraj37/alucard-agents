@@ -2,7 +2,8 @@
 
 Alucard is deployed on **Ethereum Sepolia** (chain id 11155111) and **Unichain Sepolia** (chain id 1301), with the same
 contracts, its own test tokens and pools on each. The JSON files next to this README (`<chain>-core.json`, `-tokens.json`,
-`-pools.json`, `-faucet.json`) are written by the deploy scripts and read by the frontend (`frontend/scripts/sync.mjs`).
+`-pools.json`, `-faucet.json`, and `-agents.json` for the contracts added at ETHGlobal Agentic Markets) are written by
+the deploy scripts and read by the frontend (`frontend/scripts/sync.mjs`).
 The app switches between them from the network menu in the header, and follows the wallet's network.
 
 ## Ethereum Sepolia
@@ -20,6 +21,8 @@ The app switches between them from the network menu in the header, and follows t
 | Uniswap v4 PositionManager | [`0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4`](https://sepolia.etherscan.io/address/0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4) |
 | Swap router (hookmate) | [`0xf13D190e9117920c703d79B5F33732e10049b115`](https://sepolia.etherscan.io/address/0xf13D190e9117920c703d79B5F33732e10049b115) |
 | Test faucet (`drip()`: every test token in one call) | [`0xE991cFD1A6EF2f42CdD2A1633a5605D5ea5d18fF`](https://sepolia.etherscan.io/address/0xE991cFD1A6EF2f42CdD2A1633a5605D5ea5d18fF) |
+| PlaybookFactory (ETHGlobal Agentic Markets, 5 Dec 2026, block 12271223): makes each owner's PlaybookVault | [`0x0EAeF221a66fb4cb8BF6AA20eEfD3bf6519EB756`](https://sepolia.etherscan.io/address/0x0EAeF221a66fb4cb8BF6AA20eEfD3bf6519EB756) |
+| PlaybookVault implementation (every vault is a 45-byte clone of it; locked itself) | [`0x1bCC6497180E497288149b9E53833545f9d6B0d6`](https://sepolia.etherscan.io/address/0x1bCC6497180E497288149b9E53833545f9d6B0d6) |
 
 Deployed from block 12261329. Test tokens (open mint, no value):
 
@@ -58,6 +61,8 @@ Deployed from block 12261329. Test tokens (open mint, no value):
 | Uniswap v4 PositionManager | [`0xf969Aee60879C54bAAed9F3eD26147Db216Fd664`](https://sepolia.uniscan.xyz/address/0xf969Aee60879C54bAAed9F3eD26147Db216Fd664) |
 | Swap router (hookmate) | [`0x9cD2b0a732dd5e023a5539921e0FD1c30E198Dba`](https://sepolia.uniscan.xyz/address/0x9cD2b0a732dd5e023a5539921e0FD1c30E198Dba) |
 | Test faucet (`drip()`: every test token in one call) | [`0x5BDF7BbA1EEb414A47761772c92F2c0F66F70746`](https://sepolia.uniscan.xyz/address/0x5BDF7BbA1EEb414A47761772c92F2c0F66F70746) |
+| PlaybookFactory (ETHGlobal Agentic Markets, 5 Dec 2026, block 69557999): makes each owner's PlaybookVault | [`0xDFAD89921dAE9C87073b0Faa52513FaF665d52bE`](https://sepolia.uniscan.xyz/address/0xDFAD89921dAE9C87073b0Faa52513FaF665d52bE) |
+| PlaybookVault implementation (every vault is a 45-byte clone of it; locked itself) | [`0x63f969d0CaDc0CdcA1863107E8eB87156e2B837a`](https://sepolia.uniscan.xyz/address/0x63f969d0CaDc0CdcA1863107E8eB87156e2B837a) |
 
 Deployed from block 69424033. Test tokens (open mint, no value):
 

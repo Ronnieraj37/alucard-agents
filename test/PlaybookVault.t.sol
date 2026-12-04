@@ -26,7 +26,7 @@ contract PlaybookVaultTest is RuleSetup {
 
     function setUp() public override {
         super.setUp();
-        factory = new PlaybookFactory(orders);
+        factory = new PlaybookFactory(orders, new PlaybookVault(orders));
         for (uint256 i; i < 2; ++i) {
             MockERC20 t = MockERC20(Currency.unwrap(i == 0 ? currency0 : currency1));
             vm.prank(alice);
@@ -99,11 +99,90 @@ contract PlaybookVaultTest is RuleSetup {
         assertEq(factory.vaultsOf(alice)[0], address(v));
     }
 
+    function test_theVaultKeepsItsPoolAfterTheOrderCloses() public {
+        (PlaybookVault v, uint256 id) = _open();
+        uint24 pool = orders.getOrder(id).poolIndex;
+        assertEq(v.poolIndex(), pool);
+        vm.prank(alice);
+        v.cancel(alice);
+        assertEq(orders.getOrder(id).poolIndex, 0, "the order is gone");
+        assertEq(v.poolIndex(), pool, "the vault still says which pool it was");
+    }
+
     function test_nobodyButTheFactoryOpensAVault() public {
         (PlaybookVault v,) = _open();
         vm.prank(alice);
         vm.expectRevert(PlaybookVault.NotFactory.selector);
         v.open(_openParams());
+    }
+
+    function test_aVaultIsSetUpOnceAndOnlyItsMakerOpensIt() public {
+        (PlaybookVault v,) = _open();
+        assertEq(v.factory(), address(factory));
+        assertEq(v.cooldown(), COOLDOWN);
+        assertEq(v.maxSwitchesPerDay(), 3);
+        // nobody can set it up again, to take it over or change its limits
+        vm.prank(stranger);
+        vm.expectRevert(PlaybookVault.AlreadyInitialized.selector);
+        v.initialize(stranger, stranger, 10 minutes, 24, _book());
+        vm.prank(address(factory));
+        vm.expectRevert(PlaybookVault.AlreadyInitialized.selector);
+        v.initialize(stranger, stranger, 10 minutes, 24, _book());
+        assertEq(v.owner(), alice);
+        assertEq(v.agent(), agent);
+    }
+
+    function test_theSharedImplementationCanNeverBeUsed() public {
+        PlaybookVault impl = factory.implementation();
+        vm.startPrank(stranger);
+        vm.expectRevert(PlaybookVault.AlreadyInitialized.selector);
+        impl.initialize(stranger, stranger, 10 minutes, 24, _book());
+        vm.expectRevert(PlaybookVault.NotFactory.selector);
+        impl.open(_openParams());
+        vm.expectRevert(PlaybookVault.NotOwner.selector);
+        impl.setAgent(stranger);
+        vm.expectRevert(PlaybookVault.NotOwner.selector);
+        impl.cancel(stranger);
+        vm.expectRevert(PlaybookVault.NotAgent.selector);
+        impl.switchTo(1);
+        vm.stopPrank();
+    }
+
+    function test_theFactoryOnlyTakesALockedImplementationForItsOrders() public {
+        PlaybookVault impl = factory.implementation();
+        vm.expectRevert(PlaybookFactory.WrongImplementation.selector);
+        new PlaybookFactory(ConditionalOrders(payable(makeAddr("other orders"))), impl);
+    }
+
+    function test_eachVaultKeepsItsOwnBookLimitsAndOwner() public {
+        (PlaybookVault v1, uint256 id1) = _open(_book(), 3);
+        PlaybookVault.Strategy[] memory two = new PlaybookVault.Strategy[](2);
+        (two[0], two[1]) = (_book()[1], _book()[0]);
+        (PlaybookVault v2, uint256 id2) = _open(two, 7);
+        assertTrue(address(v1) != address(v2));
+        assertEq(v1.bookLength(), 3);
+        assertEq(v2.bookLength(), 2);
+        assertEq(v2.maxSwitchesPerDay(), 7);
+        assertTrue(_sidesAre(id1, _book()[0]));
+        assertTrue(_sidesAre(id2, _book()[1]), "the second vault runs its own first strategy");
+        assertEq(factory.vaultsOf(alice).length, 2);
+        // the agent of one vault switching it leaves the other alone
+        skip(COOLDOWN);
+        vm.prank(agent);
+        v2.switchTo(1);
+        assertTrue(_sidesAre(id2, _book()[0]));
+        assertTrue(_sidesAre(id1, _book()[0]));
+        assertEq(v1.current(), 0);
+    }
+
+    function test_openingAPlaybookCostsLittleMoreThanTheOrder() public {
+        // a vault is a 45-byte clone, not a new copy of the vault's code
+        vm.prank(alice);
+        uint256 g = gasleft();
+        factory.create(agent, COOLDOWN, 3, _book(), _openParams());
+        g -= gasleft();
+        assertLt(g, 1_200_000, "gas to open a 3-strategy playbook");
+        assertEq(address(factory.vaultsOf(alice)[0]).code.length, 45);
     }
 
     function test_aBookMustOfferAChoice() public {
@@ -112,14 +191,6 @@ contract PlaybookVaultTest is RuleSetup {
         vm.prank(alice);
         vm.expectRevert(PlaybookVault.BadBook.selector);
         factory.create(agent, COOLDOWN, 3, one, _openParams());
-    }
-
-    /// A switch restarts holds: with a cooldown shorter than a hold, an agent switching back and forth could keep a
-    /// confirmed stop from ever running. Such a book is refused.
-    function test_aCooldownShorterThanAHoldIsRefused() public {
-        vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(PlaybookVault.CooldownShorterThanHold.selector, 2, 30 minutes));
-        factory.create(agent, 20 minutes, 3, _book(), _openParams());
     }
 
     function test_twoLegStrategiesAreNotOffered() public {
@@ -255,37 +326,217 @@ contract PlaybookVaultTest is RuleSetup {
         v.switchTo(0); // it would only restart the holds and use up a switch
     }
 
-    /// The worst an agent can do to a stop that must hold for 30 minutes: switch to another book strategy just as
-    /// it is about to run. The new rule's hold starts again, but the cooldown (1 hour, at least the hold) keeps the
-    /// agent from switching again before that hold completes, so the stop still runs.
-    function test_switchingCanDelayAHeldStopButNeverBlockIt() public {
+    // ---------------------------------------------------------------- a strategy that is acting
+
+    /// A stop with no hold runs at the next keeper call once the price is past it. An agent watching the same price
+    /// must not be able to swap it for a looser approved stop in between: once the live strategy says act, it acts.
+    function test_theAgentCannotDodgeAStopThatIsAlreadyTrue() public {
+        PlaybookVault.Strategy[] memory b = new PlaybookVault.Strategy[](2);
+        b[0] = _strategy(_exit(OrderState.CHECK_TICK, -300), _off(), 20);
+        b[1] = _strategy(_exit(OrderState.CHECK_TICK, -6000), _off(), 20); // a much looser stop, also approved
+        (PlaybookVault v, uint256 id) = _open(b, 24);
+        _wait(COOLDOWN);
+        _swap(true, 3e18);
+        assertLt(_tick(), -300);
+        _settle();
+        vm.prank(agent);
+        vm.expectRevert(abi.encodeWithSelector(PlaybookVault.StrategyActing.selector, false));
+        v.switchTo(1);
+        _run(id, false);
+        assertEq(orders.getOrder(id).owner, address(0), "the stop ran");
+    }
+
+    /// A stop that must hold for 30 minutes, already counting: the agent cannot restart its clock by switching.
+    function test_theAgentCannotInterruptAHoldThatIsCounting() public {
         PlaybookVault.Strategy[] memory b = new PlaybookVault.Strategy[](2);
         OrderState.Side memory held = _exit(OrderState.CHECK_TICK, -300);
         held.holdMinutes = 30;
         b[0] = _strategy(held, _off(), 20);
         b[1] = _strategy(held, _off(), 30); // the same stop, another keeper fee
         (PlaybookVault v, uint256 id) = _open(b, 24);
-
         _wait(COOLDOWN);
-        _swap(true, 3e18); // below -300
-        assertLt(_tick(), -300);
+        _swap(true, 3e18);
         _settle();
         vm.prank(keeper);
         orders.poke(id, false); // a keeper sees the condition true: the hold starts
         _wait(29 minutes);
         vm.prank(agent);
-        v.switchTo(1); // just before it could run: the new rule's hold starts again
-        assertEq(orders.armedAt(id, false), 0);
-        vm.prank(keeper);
-        orders.poke(id, false); // and a keeper starts it at once
-        _wait(29 minutes);
-        uint256 until = uint256(v.lastSwitch()) + COOLDOWN;
-        vm.prank(agent);
-        vm.expectRevert(abi.encodeWithSelector(PlaybookVault.CoolingDown.selector, until));
-        v.switchTo(0); // it cannot reset it a second time
+        vm.expectRevert(abi.encodeWithSelector(PlaybookVault.StrategyActing.selector, false));
+        v.switchTo(1); // just before it could run
         _wait(2 minutes);
         _run(id, false);
-        assertEq(orders.getOrder(id).owner, address(0), "the stop ran");
+        assertEq(orders.getOrder(id).owner, address(0), "the stop ran on its first hold");
+    }
+
+    /// Once the condition is false again (the price came back, and a keeper saw it), the agent may switch.
+    function test_whenTheConditionIsFalseAgainTheAgentMaySwitch() public {
+        PlaybookVault.Strategy[] memory b = new PlaybookVault.Strategy[](2);
+        OrderState.Side memory held = _exit(OrderState.CHECK_TICK, -300);
+        held.holdMinutes = 30;
+        b[0] = _strategy(held, _off(), 20);
+        b[1] = _strategy(_exit(OrderState.CHECK_TICK, -600), _off(), 20);
+        (PlaybookVault v, uint256 id) = _open(b, 24);
+        _wait(COOLDOWN);
+        _swap(true, 3e18);
+        _settle();
+        vm.prank(keeper);
+        orders.poke(id, false);
+        _swap(false, 3e18); // back above -300
+        assertGt(_tick(), -300);
+        _settle();
+        vm.prank(keeper);
+        orders.poke(id, false); // the hold is forgotten
+        assertEq(orders.armedAt(id, false), 0);
+        vm.prank(agent);
+        v.switchTo(1);
+        assertTrue(_sidesAre(id, b[1]));
+    }
+
+    /// A hold longer than the cooldown is fine: the agent cannot interrupt it while it counts, so the cooldown does
+    /// not need to cover it.
+    function test_aHoldLongerThanTheCooldownIsAllowedAndStillRuns() public {
+        PlaybookVault.Strategy[] memory b = new PlaybookVault.Strategy[](2);
+        OrderState.Side memory held = _exit(OrderState.CHECK_TICK, -300);
+        held.holdMinutes = 240;
+        b[0] = _strategy(held, _off(), 20);
+        b[1] = _strategy(_exit(OrderState.CHECK_TICK, -6000), _off(), 20);
+        vm.prank(alice);
+        (PlaybookVault v, uint256 id) = factory.create(agent, 20 minutes, 24, b, _openParams());
+        _wait(20 minutes);
+        _swap(true, 3e18);
+        _settle();
+        vm.prank(keeper);
+        orders.poke(id, false);
+        for (uint256 i; i < 7; ++i) {
+            _wait(30 minutes);
+            vm.prank(agent);
+            vm.expectRevert(abi.encodeWithSelector(PlaybookVault.StrategyActing.selector, false));
+            v.switchTo(1);
+        }
+        _wait(30 minutes);
+        _run(id, false);
+        assertEq(orders.getOrder(id).owner, address(0), "the four-hour stop ran");
+    }
+
+    /// The owner's own rule is the owner's decision: the agent must not be able to replace it with a book strategy.
+    /// Setting a rule by hand takes the agent off; handing it back lets it switch to any book strategy again.
+    function test_aRuleTheOwnerSetsByHandTakesTheAgentOff() public {
+        (PlaybookVault v, uint256 id) = _open();
+        ConditionalOrders.UpdateParams memory own = ConditionalOrders.UpdateParams({
+            expiry: uint32(_now() + 90 days),
+            keeperFeeBps: 10,
+            maxSlippage: 20,
+            lower: _w(_exit(OrderState.CHECK_TICK, -480)),
+            upper: _w(_off()),
+            condition: address(0)
+        });
+        vm.prank(alice);
+        v.ownerSetRule(own);
+        assertEq(v.agent(), address(0), "the agent is off");
+        _wait(COOLDOWN);
+        vm.prank(agent);
+        vm.expectRevert(PlaybookVault.NotAgent.selector);
+        v.switchTo(1);
+        (OrderState.Side memory lo,) = _state(id);
+        assertEq(lo.value, -480, "the owner's rule is still live");
+
+        vm.prank(alice);
+        v.setAgent(agent);
+        vm.prank(agent);
+        v.switchTo(0); // the book's first strategy is not live any more, so this is a real switch
+        assertTrue(_sidesAre(id, _book()[0]));
+    }
+
+    /// Every strategy in the book is checked when the vault opens, not the first time the agent reaches for it.
+    function test_aBookWithABrokenStrategyIsRefusedAtOpening() public {
+        PlaybookVault.Strategy[] memory b = _book();
+        OrderState.Side memory broken = _exit(OrderState.CHECK_TICK, -300);
+        broken.actions = 0; // a condition with nothing to do
+        b[2] = _strategy(broken, _off(), 20);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(PlaybookVault.BadStrategy.selector, 2));
+        factory.create(agent, COOLDOWN, 3, b, _openParams());
+
+        b = _book();
+        b[2] = _strategy(_off(), _off(), 20); // nothing at all
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(PlaybookVault.BadStrategy.selector, 2));
+        factory.create(agent, COOLDOWN, 3, b, _openParams());
+
+        b = _book();
+        b[1].condition = makeAddr("no code here");
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(PlaybookVault.BadStrategy.selector, 1));
+        factory.create(agent, COOLDOWN, 3, b, _openParams());
+    }
+
+    /// The same on the way up: a take-profit that is true keeps the agent from switching until it has run.
+    function test_aTakeProfitThatIsTrueAlsoKeepsTheAgentOut() public {
+        (PlaybookVault v, uint256 id) = _open(); // book 0 exits both ways when the price leaves the range
+        _wait(COOLDOWN);
+        _swap(false, 5e18); // above the range
+        _settle();
+        vm.prank(agent);
+        vm.expectRevert(abi.encodeWithSelector(PlaybookVault.StrategyActing.selector, true));
+        v.switchTo(1);
+        _run(id, true);
+        assertEq(orders.getOrder(id).owner, address(0), "the take-profit ran");
+    }
+
+    /// Random markets and random asks: whenever a side of the live strategy is true or holding, the agent's switch is
+    /// refused with StrategyActing; whenever a switch goes through, the new rule is the book entry asked for.
+    function testFuzz_aSwitchNeverLandsWhileTheLiveStrategyActs(int8[8] calldata moves, uint8[8] calldata picks) public {
+        PlaybookVault.Strategy[] memory b = new PlaybookVault.Strategy[](3);
+        OrderState.Side memory held = _exit(OrderState.CHECK_TICK, -300);
+        held.holdMinutes = 30;
+        b[0] = _strategy(_exit(OrderState.CHECK_TICK, -600), _exit(OrderState.CHECK_TICK, 600), 20);
+        b[1] = _strategy(held, _off(), 20);
+        b[2] = _strategy(_exit(OrderState.CHECK_TICK, -1200), _off(), 20);
+        (PlaybookVault v, uint256 id) = _open(b, 24);
+        for (uint256 i; i < 8; ++i) {
+            if (orders.getOrder(id).owner == address(0)) break; // a stop ran
+            if (moves[i] != 0) _swap(moves[i] < 0, uint256(uint16(moves[i] < 0 ? -int16(moves[i]) : int16(moves[i]))) * 2e16);
+            _wait(COOLDOWN);
+            if (i % 2 == 0) {
+                vm.prank(keeper);
+                try orders.poke(id, false) {} catch {}
+            }
+            ConditionalOrders.Order memory o = orders.getOrder(id);
+            bool acting;
+            for (uint256 k; k < 2; ++k) {
+                acting = acting || orders.armedAt(id, k == 1) != 0
+                    || rules.met(address(orders), id, o.poolIndex, o.lowerState, o.upperState, k == 1);
+            }
+            uint8 to = picks[i] % 3;
+            vm.prank(agent);
+            try v.switchTo(to) {
+                assertFalse(acting, "a switch landed while the live strategy was acting");
+                assertTrue(_sidesAre(id, b[to]));
+            } catch (bytes memory err) {
+                if (acting) assertEq(bytes4(err), PlaybookVault.StrategyActing.selector);
+            }
+        }
+    }
+
+    /// Whatever the agent asks for, and whenever: the live rule is always one the owner approved, and no token leaves
+    /// the position or the vault.
+    function testFuzz_theAgentOnlyEverLandsOnTheBook(uint8[6] calldata picks, uint32[6] calldata waits) public {
+        (PlaybookVault v, uint256 id) = _open(_book(), 24);
+        PlaybookVault.Strategy[] memory b = _book();
+        (uint256 a0, uint256 a1) = rules.orderAmounts(orders, id);
+        for (uint256 i; i < 6; ++i) {
+            _wait(uint256(waits[i]) % (3 hours));
+            vm.prank(agent);
+            try v.switchTo(picks[i]) {
+                assertLt(picks[i], b.length);
+                assertTrue(_sidesAre(id, b[picks[i]]));
+            } catch {}
+            assertTrue(_sidesAre(id, b[v.current()]), "the live rule is the book entry the vault says");
+        }
+        (uint256 c0, uint256 c1) = rules.orderAmounts(orders, id);
+        assertApproxEqAbs(c0, a0, 2);
+        assertApproxEqAbs(c1, a1, 2);
+        assertEq(_bal(currency0, address(v)) + _bal(currency1, address(v)), 0);
     }
 
     // ---------------------------------------------------------------- the owner

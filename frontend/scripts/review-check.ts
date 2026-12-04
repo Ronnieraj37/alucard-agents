@@ -82,6 +82,22 @@ async function main() {
   check("error" in decodeReview("not-a-link"), "a damaged link is refused");
   check("error" in decodeReview(encodeReview(CHAIN_ID, OWNER, Array(9).fill(approve(CORE.conditionalOrders)))), "a link with too many calls is refused");
 
+  console.log("\nplaybook links");
+  const pb = await fetch(`${API}/api/v1/playbooks/prepare`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ pool: usdc.index, owner: OWNER, agent: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", amount: { token: "quote", amount: 500 }, strategies: [{ down: { trigger: { kind: "leave" }, actions: [{ kind: "withdraw", pct: 100 }] } }, { down: { trigger: { kind: "trail", trailPct: 5 }, actions: [{ kind: "withdraw", pct: 100 }] } }] }),
+  }).then((r) => r.json());
+  const pd = decodeReview(String(pb.review?.url ?? "").split("#")[1] ?? "");
+  check(!("error" in pd), "prepare_playbook returns a review link that reads back", pb.errors ?? pb.review);
+  if (!("error" in pd)) {
+    const r = reviewCalls(pd.payload, OWNER);
+    check(clean(r) && r.steps.at(-1)?.kind === "openPlaybook", "every call in it is recognised and safe, ending with the playbook", r.steps.map((s) => [s.kind, s.problems]));
+    const create = pd.payload.txs.at(-1)!;
+    check(read(base([{ ...create, value: "1000000000000000000" }])).steps[0].problems.length > 0, "a playbook in an ERC-20 pool that sends ETH is refused");
+    check(clean(read(base([approve(CORE.playbookFactory!)]))), "an approval to the PlaybookFactory is fine");
+  }
+
   console.log(failures ? `\n${failures} FAILED` : "\nall passed");
   process.exit(failures ? 1 : 0);
 }

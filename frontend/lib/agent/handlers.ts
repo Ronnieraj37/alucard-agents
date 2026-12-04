@@ -7,6 +7,7 @@ import type { Pool } from "../pools";
 import type { Advanced, Rules } from "../rules";
 import {
   API_VERSION,
+  type Amount,
   type LiveState,
   chainInfo,
   checkStrategy,
@@ -25,6 +26,7 @@ import {
 import { SELECT_RULES, type SelectRule, readCandidates, runResearch, verifyReport } from "./research";
 import { encodeReview } from "../review";
 import { prepareMigrate, readSource, targetsFor } from "./migrate";
+import { MAX_STRATEGIES, MAX_SWITCHES_PER_DAY, MIN_COOLDOWN_MINUTES, MIN_STRATEGIES, knownVault, preparePlaybook, prepareSwitch, readPlaybook } from "./playbook";
 import { ACTION_KINDS, type Problem, type RangeInput, TRIGGER_KINDS, readAdvanced, readRange, readRules } from "./schema";
 
 export type Result = { status: number; body: Record<string, unknown> };
@@ -135,6 +137,9 @@ export function index(): Result {
       { method: "POST", path: "/api/v1/research", body: "{pool, candidates: [{name, strategy, range?}], select?, range?, settings?, history?, depositUsd?, windowDays?, everyDays?, purpose?}", does: "tries every candidate on training history (to 2026-07-31), picks one by the rule, and scores only that one on held-out history (2026-08-01 on); returns a signed report of every trial" },
       { method: "POST", path: "/api/v1/research/verify", body: "{report, signature}", does: "whether a research report is unchanged since this server signed it" },
       { method: "POST", path: "/api/v1/positions/prepare", body: "{pool, strategy, range?, settings?, owner, amount: {token, amount}}", does: "unsigned transactions (approvals, then join or createOrder) for the owner's wallet to send, and what the strategy's swaps would cost today (Uniswap v4 Quoter)" },
+      { method: "POST", path: "/api/v1/playbooks/prepare", body: "{pool, strategies: [2-8 strategies], agent, owner, amount, range?, settings?, cooldownMinutes?, maxSwitchesPerDay?}", does: "unsigned calls for the owner to open a position with a book of approved strategies in their own vault; the agent may then only switch between them (cooldown, daily limit, never while the live one is acting)" },
+      { method: "GET", path: "/api/v1/playbooks/{vault}", does: "a playbook vault: its book in words, the live strategy, whether the agent may switch now and why not, the position and payouts waiting for the owner" },
+      { method: "POST", path: "/api/v1/playbooks/switch", body: "{vault, to}", does: "the agent's own unsigned switchTo(to), checked and simulated from the agent's address; the agent signs it with its key" },
       { method: "POST", path: "/api/v1/positions/migrate", body: "{position: {version: v3|v4, tokenId}, strategy, pool?, range?, settings?, owner?}", does: "an existing Uniswap position under a strategy: unsigned calls that close it on Uniswap's position manager and reopen the same tokens in an Alucard pool with the strategy" },
     ],
     mcp: "the same operations as MCP tools: POST /api/mcp (Streamable HTTP)",
@@ -244,7 +249,7 @@ export async function prepare(x: In): Promise<Result> {
   if (!rules.down.trigger && !rules.up.trigger) return refusal([{ path: "strategy", message: "the strategy is empty: set a step for when the price falls or rises" }]);
   try {
     const out = await prepareOpen(pool, rules, range, advanced, a as { token: "base" | "quote"; amount: number }, getAddress((x.owner as string).toLowerCase()), live);
-    if (out.error !== undefined) return refusal([{ path: out.field ?? "", message: out.error }], out.field === "pool" || out.field === "strategy" ? 409 : 400);
+    if ("error" in out && out.error !== undefined) return refusal([{ path: out.field ?? "", message: out.error }], out.field === "pool" || out.field === "strategy" ? 409 : 400);
     return okBody({ explain: chk.explain, advice: chk.advice, ...out });
   } catch (e) {
     return refusal([{ path: "", message: `could not read the chain: ${(e as Error).message.split("\n")[0]}` }], 503);
@@ -260,6 +265,88 @@ export function withReview(r: Result, origin: string): Result {
   if (!b.ok || !b.transactions?.length || !b.from || !b.chainId) return r;
   const url = `${origin}/sign#${encodeReview(b.chainId, b.from, b.transactions)}`;
   return { ...r, body: { ...r.body, review: { url, note: "Give the owner this link: the page decodes every call from its data, says what it does, and sends them one by one from their wallet. The transactions are in the #fragment, which is never sent to a server." } } };
+}
+
+// ---------------------------------------------------------------- playbooks: an agent switches between approved strategies
+
+const addr = (x: unknown) => typeof x === "string" && /^0x[0-9a-fA-F]{40}$/.test(x);
+
+/** POST /api/v1/playbooks/prepare: the owner's calls to open a position with a book of strategies and an agent. */
+export async function playbookPrepare(x: In): Promise<Result> {
+  const problems: Problem[] = [];
+  unknownFields(x, ["pool", "strategies", "range", "settings", "owner", "amount", "agent", "cooldownMinutes", "maxSwitchesPerDay"], problems);
+  for (const k of ["owner", "agent"] as const) if (!addr(x[k])) problems.push({ path: k, message: k === "owner" ? "the wallet that will sign and own the vault: 0x and 40 hex digits" : "the address the agent signs its switches with: 0x and 40 hex digits" });
+  if (addr(x.agent) && /^0x0{40}$/.test(x.agent as string)) problems.push({ path: "agent", message: "give the agent's address (the owner can remove it later with setAgent)" });
+  const cooldown = x.cooldownMinutes ?? 60;
+  if (typeof cooldown !== "number" || !Number.isInteger(cooldown) || cooldown < MIN_COOLDOWN_MINUTES || cooldown > 30 * 24 * 60)
+    problems.push({ path: "cooldownMinutes", message: `whole minutes between the agent's switches: ${MIN_COOLDOWN_MINUTES} to 43200 (default 60)` });
+  const perDay = x.maxSwitchesPerDay ?? 6;
+  if (typeof perDay !== "number" || !Number.isInteger(perDay) || perDay < 1 || perDay > MAX_SWITCHES_PER_DAY)
+    problems.push({ path: "maxSwitchesPerDay", message: `switches the agent may make per UTC day: 1 to ${MAX_SWITCHES_PER_DAY} (default 6)` });
+  const a = x.amount as In | undefined;
+  if (!a || typeof a !== "object" || Array.isArray(a)) problems.push({ path: "amount", message: 'is required: {token: "base" or "quote", amount: a number of tokens}' });
+  else {
+    for (const k of Object.keys(a)) if (!["token", "amount"].includes(k)) problems.push({ path: `amount.${k}`, message: "unknown field; allowed: token, amount" });
+    if (a.token !== "base" && a.token !== "quote") problems.push({ path: "amount.token", message: "must be base or quote" });
+    if (typeof a.amount !== "number" || !(a.amount > 0)) problems.push({ path: "amount.amount", message: "must be a number of tokens above 0" });
+  }
+  const list = x.strategies;
+  const book: Rules[] = [];
+  if (!Array.isArray(list) || list.length < MIN_STRATEGIES || list.length > MAX_STRATEGIES)
+    problems.push({ path: "strategies", message: `${MIN_STRATEGIES} to ${MAX_STRATEGIES} strategies, each in the strategy format; the first is live when the position opens` });
+  else
+    list.forEach((st, i) => {
+      const r = readRules(st, `strategies[${i}]`);
+      problems.push(...r.problems);
+      if (r.rules) book.push(r.rules);
+    });
+  const pool = findPool(x.pool);
+  if (!pool) problems.push({ path: "pool", message: "unknown pool: give its index or name from list_pools / GET /api/v1/pools" });
+  const g = readRange(x.range);
+  const adv = readAdvanced(x.settings);
+  problems.push(...g.problems, ...adv.problems);
+  if (problems.length || !pool || !g.range || !adv.advanced) return refusal(problems);
+  let live: LiveState;
+  try {
+    live = await liveState(pool);
+  } catch {
+    return refusal([{ path: "pool", message: "could not read the pool's price from the chain right now; try again" }], 503);
+  }
+  try {
+    const out = await preparePlaybook(pool, book, g.range, adv.advanced, a as Amount, getAddress((x.owner as string).toLowerCase()), getAddress((x.agent as string).toLowerCase()), cooldown as number, perDay as number, live);
+    if ("problems" in out) return refusal(out.problems as Problem[], out.status as number);
+    return okBody(out);
+  } catch (e) {
+    return refusal([{ path: "", message: `could not read the chain: ${(e as Error).message.split("\n")[0]}` }], 503);
+  }
+}
+
+/** GET /api/v1/playbooks/{vault}: the book, the live strategy, what the agent may do now, and the position. */
+export async function playbookRead(x: In): Promise<Result> {
+  try {
+    const v = await knownVault(x.vault);
+    if ("problems" in v) return refusal(v.problems, v.status);
+    return okBody(await readPlaybook(v.vault));
+  } catch (e) {
+    return refusal([{ path: "", message: `could not read the chain: ${(e as Error).message.split("\n")[0]}` }], 503);
+  }
+}
+
+/** POST /api/v1/playbooks/switch {vault, to}: the agent's unsigned switchTo, simulated from the agent's address. */
+export async function playbookSwitch(x: In): Promise<Result> {
+  const problems: Problem[] = [];
+  unknownFields(x, ["vault", "to"], problems);
+  if (typeof x.to !== "number" || !Number.isInteger(x.to)) problems.push({ path: "to", message: "the index of a strategy in the vault's book" });
+  if (problems.length) return refusal(problems);
+  try {
+    const v = await knownVault(x.vault);
+    if ("problems" in v) return refusal(v.problems, v.status);
+    const out = await prepareSwitch(v.vault, x.to as number);
+    if ("problems" in out) return refusal(out.problems as Problem[], out.status as number, { state: out.state });
+    return okBody(out);
+  } catch (e) {
+    return refusal([{ path: "", message: `could not read the chain: ${(e as Error).message.split("\n")[0]}` }], 503);
+  }
 }
 
 // ---------------------------------------------------------------- migrate: an existing Uniswap position under a strategy

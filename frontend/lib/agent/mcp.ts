@@ -2,7 +2,7 @@
 // without writing HTTP. Stateless: every request gets a fresh server, so it runs on serverless functions.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { FORMAT, HONESTY, type Result, WHAT, check, migrate, pools, prepare, replay, research, verify, withReview } from "./handlers";
+import { FORMAT, HONESTY, type Result, WHAT, check, migrate, playbookPrepare, playbookRead, playbookSwitch, pools, prepare, replay, research, verify, withReview } from "./handlers";
 import { SELECT_RULES } from "./research";
 
 const INSTRUCTIONS = `${WHAT}
@@ -15,6 +15,12 @@ the owner's wallet; never present them as sent. If the owner already has a Unisw
 prepare_migrate_position closes it on Uniswap's contract and reopens the same tokens with the strategy, keeping its
 range unless you send one. Both return review.url: give the owner that link to read and sign the calls in the app
 (never ask them to paste calldata into a wallet). Both report exitCost: what the strategy's swaps would cost at the pool's depth today.
+
+To act for the owner over time without holding their money, use a playbook: prepare_playbook opens the position in the
+owner's own vault with 2 to 8 strategies the owner approves (research them first), and names you as the agent. You may
+then only switch between those strategies: get_playbook says whether you may switch now and why not, and
+prepare_playbook_switch gives the switchTo call to sign with your own key. You can never write a strategy, move tokens,
+or switch while the live strategy is acting (a stop that triggered runs as approved). Say why you switch.
 
 ${HONESTY} Never tell the owner a strategy will earn or beat holding.`;
 
@@ -159,6 +165,55 @@ export function makeServer(origin = "http://localhost:3000") {
       annotations: READ,
     },
     async (args) => reply(withReview(await migrate(bodyOf(args)), origin)),
+  );
+
+  s.registerTool(
+    "prepare_playbook",
+    {
+      title: "Prepare a playbook: a position with approved strategies an agent may switch between",
+      description:
+        "Unsigned calls for the owner: approve PlaybookFactory for exactly what the position takes, then PlaybookFactory.create, which makes the owner's own vault and opens the position with strategies[0]. The agent named may later only switch the position between the strategies in the book, after a cooldown, within a daily limit, and never while the live strategy is acting. Every strategy is checked here as check_strategy would, for this pool and range. Nothing is signed or sent.",
+      inputSchema: {
+        pool,
+        strategies: z.array(z.record(z.string(), z.unknown())).min(2).max(8).describe("2 to 8 strategies in the strategy format, one leg each (no plan); the first is live when the position opens"),
+        agent: z.string().describe("the address the agent signs its switches with"),
+        owner: z.string().describe("the wallet that signs, owns the vault and gets every token back"),
+        amount: z.object({ token: z.enum(["base", "quote"]), amount: z.number().positive() }).describe("how much to put in, in base or quote tokens"),
+        range,
+        settings,
+        cooldownMinutes: z.number().int().optional().describe("minutes between the agent's switches, at least 10 (default 60)"),
+        maxSwitchesPerDay: z.number().int().optional().describe("switches the agent may make per UTC day, 1 to 24 (default 6)"),
+      },
+      annotations: READ,
+    },
+    async (args) => reply(withReview(await playbookPrepare(bodyOf(args)), origin)),
+  );
+
+  s.registerTool(
+    "get_playbook",
+    {
+      title: "Read a playbook vault",
+      description:
+        "A playbook vault made by Alucard's PlaybookFactory: its strategies in words, which is live, whether its agent may switch now (and every reason it may not: cooldown, daily limit, the live strategy acting, no agent, closed or expired), the position's tokens, and payouts waiting in the vault for the owner.",
+      inputSchema: { vault: z.string().describe("the vault's address (VaultCreated event of the create transaction)") },
+      annotations: READ,
+    },
+    async (args) => reply(await playbookRead(bodyOf(args))),
+  );
+
+  s.registerTool(
+    "prepare_playbook_switch",
+    {
+      title: "Prepare the agent's switch to another strategy of the book",
+      description:
+        "The agent's own unsigned call PlaybookVault.switchTo(to), refused with the reason if the vault would refuse it now, and simulated from the agent's address. Sign it with the agent's key; the owner is not asked. Nothing is signed or sent here.",
+      inputSchema: {
+        vault: z.string().describe("the playbook vault"),
+        to: z.number().int().min(0).max(7).describe("the index of the strategy in the vault's book"),
+      },
+      annotations: READ,
+    },
+    async (args) => reply(await playbookSwitch(bodyOf(args))),
   );
 
   return s;
