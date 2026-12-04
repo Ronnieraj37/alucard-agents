@@ -7,7 +7,7 @@
 **Your Uniswap v4 position, with your own rules.**<br/>
 Write a strategy once, replay it on real mainnet history, and let any keeper run it on-chain.
 
-**[Live app](https://www.alucard.finance)** · **[Demo video](https://youtu.be/QSdWu91-v_4)** · [Docs](https://www.alucard.finance/docs) · [Pitch deck](https://www.alucard.finance/slides) · [Product tour](#product-tour) · [Deployments](deployments/README.md)
+**[ETHGlobal Agentic Markets: what is new](#ethglobal-agentic-markets-continuity-track)** · [Live app (pre-event version)](https://www.alucard.finance) · [Docs](https://www.alucard.finance/docs) · [Product tour](#product-tour) · [Deployments](deployments/README.md)
 
 ![Uniswap v4 hook](https://img.shields.io/badge/Uniswap-v4%20hook-f7a8cf?style=flat-square)
 ![Live on Sepolia and Unichain Sepolia](https://img.shields.io/badge/live-Sepolia%20%C2%B7%20Unichain%20Sepolia-9277f5?style=flat-square)
@@ -18,10 +18,54 @@ Write a strategy once, replay it on real mainnet history, and let any keeper run
 
 </div>
 
-Built for the Uniswap Hook Incubator (UHI11), theme **Active management**.
+## ETHGlobal Agentic Markets: Continuity track
+
+Alucard existed before this event: it was built for the Uniswap Hook Incubator (UHI11) hookathon, 19 November to
+3 December 2026. At ETHGlobal Agentic Markets (3–6 December 2026) it is extended for AI agents. Everything below this
+section, and every contract deployed on 3 December, is the pre-event product, unchanged.
+
+**Why agents.** Uniswap's team once told us that building and testing strategies by hand is tedious, and that AI
+agents could do it. This event's work opens Alucard to them: any agent can build, check and replay strategies, and an LP
+can let an agent run strategies the LP approved, inside limits a contract enforces.
+
+### What existed before, and what is new
+
+| | |
+|---|---|
+| **Before the event** | Everything up to the git tag [`pre-hackathon`](../../tree/pre-hackathon) (commit `3c9f44e`, 3 December 2026, 22:10 IST, before hacking opened at 22:30 IST). The hook, the vaults, the strategy builder, the backtest engine, the assistant and both testnet deployments. |
+| **During the event** | Every commit after `pre-hackathon`, on the `agents` branch. Diff: [`pre-hackathon...agents`](../../compare/pre-hackathon...agents). |
+
+### Built during the event
+
+Kept current as work lands. Nothing is listed here until it is committed.
+
+| Part | Status |
+|---|---|
+| Repository set up for the event (this section, `FEEDBACK.md`, AI disclosure) | done |
+
+### Planned for the event
+
+Not built yet; each moves to the table above when it is.
+
+- **An interface for agents** (API, MCP server and an agent skill): list pools, check a strategy in plain JSON, explain it,
+  replay it on real history next to a plain position and holding, and prepare the transaction for the LP to sign.
+- **A research run**: an agent tests many strategies on earlier history, every attempt is recorded, and the final choice
+  is scored once on history it has not seen.
+- **A playbook vault**: the LP approves a few exact strategies; an agent may switch between them, never write or change
+  one, within a cooldown and a daily limit. The LP can stop the agent, cancel or withdraw at any time.
+
+Alucard still does not pick strategies or promise returns: agents and LPs decide, and the contracts enforce the limits.
+
+### Use of AI
+
+- **Coding:** built with Claude Code (Anthropic). Before this event, 51 of its 65 commits carry a `Co-Authored-By: Claude`
+  line; event commits are marked the same way. The design, the decisions and the review are the author's.
+- **Security review:** AI audit agents only, before the event ([`audits/README.md`](audits/README.md)); no human audit.
+- **In the product:** the strategy assistant uses Google Gemini through a server route; it never signs anything.
 
 ## Contents
 
+- [ETHGlobal Agentic Markets: Continuity track](#ethglobal-agentic-markets-continuity-track)
 - [The hook in one minute](#the-hook-in-one-minute)
 - [Why it exists](#why-it-exists)
 - [Product tour](#product-tour)
@@ -370,14 +414,14 @@ the app at `/docs`.
 
 **Unichain**: the full set of contracts, the hook included, is deployed on Unichain Sepolia (addresses under [Deployed](#deployed)). `script/sepolia/Net.sol` holds its network settings, and the app's network menu switches to it. No Unichain-only features are used.
 
-No other partner integrations. The assistant uses Google Gemini through a server route (`frontend/app/api/assistant`); it is not a hookathon partner integration.
+No other partner integrations. The assistant uses Google Gemini through a server route (`frontend/app/api/assistant`); it is not a partner integration.
 
 ## Credits
 
 - `test/utils/Deployers.sol`, `test/utils/BaseTest.sol` and `test/utils/libraries/EasyPosm.sol` come from Uniswap's [v4-template](https://github.com/uniswapfoundation/v4-template) (test scaffolding: deploying the v4 contracts and minting positions in tests).
 - Libraries: [Uniswap v4 core and periphery](https://github.com/Uniswap), [OpenZeppelin uniswap-hooks](https://github.com/openzeppelin/uniswap-hooks) (`BaseHook`), [hookmate](https://github.com/akshatmittal/hookmate) (canonical v4 addresses and artifacts), [forge-std](https://github.com/foundry-rs/forge-std).
 - The backtest replays public Ethereum mainnet Uniswap v3 swap data.
-- Everything else (the hook, the vault, the rules engine, the price guard, the backtest engine, the builder and the app) was written for this hookathon, from 19 November 2026.
+- Everything else (the hook, the vault, the rules engine, the price guard, the backtest engine, the builder and the app) was written for the UHI11 hookathon, from 19 November 2026; work for ETHGlobal Agentic Markets is listed [above](#ethglobal-agentic-markets-continuity-track).
 
 ## Repository layout
 

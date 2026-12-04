@@ -8,9 +8,10 @@ web
 
 ## Users
 
-Two audiences, equally important:
+Three audiences:
 
-- **Hookathon judges and the Uniswap team** (UHI11). They see many hooks in a short review. Their job: grasp what Alucard does in seconds, believe it is real and tested, and try it on Sepolia.
+- **ETHGlobal Agentic Markets judges and the Uniswap team.** They review many agent projects in a short time. Their job: grasp in seconds what agents can do with Alucard, see clearly what is new since the event began, believe it is real and tested, and try it live.
+- **Builders of AI agents for liquidity providers.** They want their agent to create, test and run LP strategies without writing custody, safety limits or a backtest themselves. Their job: connect an agent through the API, MCP or skill, get plain errors it can fix, and replay results it can compare.
 - **Liquidity providers on Uniswap v4.** They hold concentrated positions and cannot watch the price all day. Every LP has their own strategy. Their job: write it down once (exit, move to another pool and back, re-range, compound), replay it on history, and trust that it runs exactly as written, without handing over their funds.
 
 ## Product Purpose
@@ -28,7 +29,8 @@ Alucard runs the LP's own strategy on a Uniswap v4 position: conditions (pool pr
 
 - Ethereum Sepolia and Unichain Sepolia testnets (network menu in the header; the app follows the wallet); test tokens from the in-app faucet; MetaMask-style injected wallet.
 - Screens: Swap and limit orders, Pool (positions, new position), strategy builder (a flow of step cards on a canvas: the position branching into "if it falls" and "if it rises"; a step's settings open on click; templates; an AI assistant that asks back and fills in the steps), Backtest, Keeper (anyone can run ready steps), Docs.
-- Built for the Uniswap Hook Incubator hookathon (UHI11).
+- Built for the Uniswap Hook Incubator hookathon (UHI11); extended for agents at ETHGlobal Agentic Markets (Continuity track, 3–6 December 2026). The pre-event state is the git tag `pre-hackathon`.
+- Planned for the event: an agent interface (API, MCP server, skill), a research run with history held back for the final score, and a playbook vault where an agent may only switch between strategies the LP approved. Agents may decide; the LP approves and the contracts enforce.
 
 ## Capabilities and Constraints
 
