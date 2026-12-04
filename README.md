@@ -43,12 +43,30 @@ Kept current as work lands. Nothing is listed here until it is committed.
 |---|---|
 | Repository set up for the event (this section, `FEEDBACK.md`, AI disclosure) | done |
 | **Agent API** ([`frontend/app/api/v1`](frontend/app/api/v1), [`frontend/lib/agent`](frontend/lib/agent)): `GET /api/v1` (format and examples), `GET /api/v1/pools`, `POST /api/v1/strategies/check`, `POST /api/v1/strategies/replay`, `POST /api/v1/positions/prepare`. Strict JSON in, every refusal with the field's path; replay runs the same engine and request as the app's Backtest; prepare returns unsigned approvals plus `join` or `createOrder` for the owner to sign, and refuses the hook path while the pool's price is away from Chainlink. Checked by [`frontend/scripts/agent-api-check.mjs`](frontend/scripts/agent-api-check.mjs) (17 checks) and by sending the prepared transactions on a Sepolia fork. | done |
+| **MCP server** ([`frontend/app/api/mcp`](frontend/app/api/mcp), [`frontend/lib/agent/mcp.ts`](frontend/lib/agent/mcp.ts)): the same operations as tools (`get_strategy_format`, `list_pools`, `check_strategy`, `replay_strategy`, `prepare_open_position`) over Streamable HTTP, stateless, so any MCP client adds it by URL. The HTTP routes and the tools run the same code ([`frontend/lib/agent/handlers.ts`](frontend/lib/agent/handlers.ts)). Checked with the official MCP client by [`frontend/scripts/mcp-check.mjs`](frontend/scripts/mcp-check.mjs) (10 checks). | done |
+
+### Use it from an agent
+
+Run the app and the replay engine (see [Run it locally](#run-it-locally)), then add the MCP server to your client:
+
+```bash
+claude mcp add --transport http alucard http://localhost:3000/api/mcp
+```
+
+Or call the HTTP API directly; `GET /api/v1` returns the whole strategy format with examples:
+
+```bash
+curl -s localhost:3000/api/v1/strategies/check -H 'content-type: application/json' -d '{"pool": 1, "strategy": {"down": {"trigger": {"kind": "leave"}, "actions": [{"kind": "withdraw", "pct": 100}]}}}'
+```
+
+Every tool only reads: `prepare_open_position` returns unsigned transactions, and the owner's wallet sends them. A
+public URL comes with the event's deployment.
 
 ### Planned for the event
 
 Not built yet; each moves to the table above when it is.
 
-- **MCP server and agent skill** on top of the agent API above, so an agent can use it without writing HTTP calls.
+- **An agent skill** on top of the MCP server above: how to write, test and present a strategy to an owner.
 - **A research run**: an agent tests many strategies on earlier history, every attempt is recorded, and the final choice
   is scored once on history it has not seen.
 - **A playbook vault**: the LP approves a few exact strategies; an agent may switch between them, never write or change

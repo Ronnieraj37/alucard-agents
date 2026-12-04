@@ -1,0 +1,246 @@
+// The agent API's operations, independent of how they are called: the HTTP routes (app/api/v1) and the MCP server
+// (app/api/mcp) both run these, so an agent gets the same answers and the same refusals either way. Each returns an
+// HTTP-style status and a JSON body; a refusal is {ok:false, errors:[{path, message}]}.
+import { getAddress, isAddress } from "viem";
+import { DEFAULT_ADVANCED, MAX_HOLD_MINUTES, MAX_RUNS } from "../rules";
+import type { Pool } from "../pools";
+import type { Advanced, Rules } from "../rules";
+import {
+  API_VERSION,
+  type LiveState,
+  chainInfo,
+  checkStrategy,
+  describePool,
+  engineRequest,
+  findPool,
+  listPools,
+  liveState,
+  otherPoolOf,
+  prepareOpen,
+  resolveHistory,
+  runEngine,
+  summarizeReplay,
+  ticksFor,
+} from "./core";
+import { ACTION_KINDS, type Problem, type RangeInput, TRIGGER_KINDS, readAdvanced, readRange, readRules } from "./schema";
+
+export type Result = { status: number; body: Record<string, unknown> };
+type In = Record<string, unknown>;
+
+const okBody = (body: object, status = 200): Result => ({ status, body: { ok: true, apiVersion: API_VERSION, chain: chainInfo(), ...body } });
+export const refusal = (errors: Problem[], status = 400, extra: object = {}): Result => ({ status, body: { ok: false, apiVersion: API_VERSION, errors, ...extra } });
+
+function unknownFields(x: In, allowed: string[], problems: Problem[]) {
+  for (const k of Object.keys(x)) if (!allowed.includes(k)) problems.push({ path: k, message: `unknown field; allowed: ${allowed.join(", ")}` });
+}
+
+type Common = { pool: Pool; rules: Rules; range: RangeInput; advanced: Advanced; live: LiveState };
+
+/** pool + strategy + range + settings, all checked, and the pool's live price. */
+async function common(b: In): Promise<Common | Result> {
+  const problems: Problem[] = [];
+  const pool = findPool(b.pool);
+  if (!pool) problems.push({ path: "pool", message: "unknown pool: give its index or name from list_pools / GET /api/v1/pools" });
+  const r = readRules(b.strategy);
+  const g = readRange(b.range);
+  const a = readAdvanced(b.settings);
+  problems.push(...r.problems, ...g.problems, ...a.problems);
+  if (problems.length || !pool || !r.rules || !g.range || !a.advanced) return refusal(problems);
+  try {
+    return { pool, rules: r.rules, range: g.range, advanced: a.advanced, live: await liveState(pool) };
+  } catch {
+    return refusal([{ path: "pool", message: "could not read the pool's price from the chain right now; try again" }], 503);
+  }
+}
+const failed = (x: Common | Result): x is Result => "status" in x;
+
+/** A date as unix seconds: a number of seconds, or an ISO date. */
+function readTime(x: unknown, path: string, problems: Problem[]): number | undefined {
+  if (x === undefined) return undefined;
+  if (typeof x === "number" && Number.isFinite(x) && x > 1e9 && x < 1e10) return Math.floor(x);
+  if (typeof x === "string" && !Number.isNaN(Date.parse(x))) return Math.floor(Date.parse(x) / 1000);
+  problems.push({ path, message: "a date: unix seconds or an ISO date like 2026-06-01" });
+  return undefined;
+}
+
+// ---------------------------------------------------------------- the format
+
+const EXAMPLE = {
+  pool: 1,
+  range: { lowPct: -5, highPct: 5 },
+  strategy: {
+    down: { trigger: { kind: "leave" }, actions: [{ kind: "withdraw", pct: 100 }] },
+    up: { trigger: { kind: "leave" }, actions: [{ kind: "follow", widthPct: 5 }], repeat: true, maxRuns: 5 },
+  },
+  settings: DEFAULT_ADVANCED,
+};
+
+export const FORMAT = {
+  pool: "a pool index or name from list_pools; prices are always quote per 1 base (see priceMeans)",
+  range: "{lowPct, highPct} around the price now (default -5/+5), {low, high} in prices, or {full: true}",
+  strategy: {
+    shape: "{down: Lane, up: Lane, plan?: Plan}; down runs when the price falls, up when it rises; leave a side out for no step",
+    lane: {
+      trigger: "the condition (below)",
+      trigger2: "an optional second condition, with combine: and | or",
+      actions: "the steps, in order (below)",
+      repeat: "run again each time the condition holds (default false)",
+      stepPct: "with repeat: the level moves this % each run (a ladder)",
+      holdMinutes: `the condition must hold this long first (1-${MAX_HOLD_MINUTES})`,
+      maxRuns: `stop after this many runs (1-${MAX_RUNS})`,
+    },
+    triggers: {
+      leave: "{bufferPct?} the price leaves the range (bufferPct past its edge)",
+      price: "{price} the price crosses this level, or {backIn: true, bufferPct?} it is back inside the range",
+      otherPool: "{price, poolIndex} another pool's price crosses this level",
+      chainlink: "{price, poolIndex?} Chainlink's price crosses this level",
+      timer: "{hours} every so many hours",
+      trail: "{trailPct, poolIndex?} the price falls (down) or rises (up) this % from its extreme",
+      fees: "{feesPct} fees earned reach this % of the position",
+      apr: "{aprPct} fees earn less than this % a year",
+      card: "{contract} the owner's own condition contract (IAlucardCondition) says yes",
+    },
+    triggerKinds: TRIGGER_KINDS,
+    actions: {
+      collect: "{} send earned fees to the owner",
+      withdraw: "{pct} withdraw this % to the owner",
+      convert: "{to: base | quote} swap it all to one token (after a withdraw)",
+      readd: "{} put it back into the same range (compound)",
+      follow: "{widthPct} re-centre around the price, ±widthPct",
+      move: "{to?} move the money per plan (wait in one token, or park in another pool) and come back by plan.back",
+    },
+    actionKinds: ACTION_KINDS,
+    plan: "{where: wait | park, parkPool?, parkWidthPct?, returnTo: same | recentre, back: {down: Lane, up: Lane}}: where moved money goes and when it comes back",
+  },
+  settings: `{keeperFeeBps 0-100, slippagePct 0.1-25.5, expiryDays 1-365}; defaults ${JSON.stringify(DEFAULT_ADVANCED)}. The keeper fee is paid from the position each time a keeper runs a step.`,
+  replay: "history: an id from the pool's histories (recorded mainnet swaps, 2026-04-05 to 2026-10-03) or \"chainlink\" (last 180 days, fees a lower bound); days 1-180 (default 30); start: a date; depositUsd (default 10000); windows: true or {windowDays, everyDays}",
+  example: { check: EXAMPLE, replay: { ...EXAMPLE, windows: { windowDays: 30, everyDays: 7 } } },
+};
+
+export const WHAT =
+  "Write, check, replay and open strategies for Uniswap v4 liquidity positions. Alucard does not pick strategies or promise returns: an agent proposes, the owner signs, and the contracts enforce every limit. Nothing here signs or holds money.";
+export const HONESTY = "A replay is evidence about the past, not a forecast. Compare a strategy with noStrategy and hold over many windows before trusting it; the owner judges.";
+
+export function index(): Result {
+  return okBody({
+    name: "Alucard agent API",
+    what: WHAT,
+    endpoints: [
+      { method: "GET", path: "/api/v1/pools", does: "the pools, their price now, which pools each can move into, and which histories a replay can use" },
+      { method: "POST", path: "/api/v1/strategies/check", body: "{pool, strategy, range?, settings?, depositUsd?}", does: "whether the contract accepts it, problems by place, advice, plain English, and who runs it (hook or keepers); instant" },
+      { method: "POST", path: "/api/v1/strategies/replay", body: "{pool, strategy, range?, settings?, history?, days?, start?, depositUsd?, windows?, events?}", does: "replay on real swaps next to no strategy and to holding; windows: true replays many windows and counts how often it did better" },
+      { method: "POST", path: "/api/v1/positions/prepare", body: "{pool, strategy, range?, settings?, owner, amount: {token, amount}}", does: "unsigned transactions (approvals, then join or createOrder) for the owner's wallet to send" },
+    ],
+    mcp: "the same operations as MCP tools: POST /api/mcp (Streamable HTTP)",
+    errors: "every refusal is {ok:false, errors:[{path, message}]}; path names the field to fix",
+    format: FORMAT,
+    honesty: HONESTY,
+  });
+}
+
+// ---------------------------------------------------------------- operations
+
+export async function pools(): Promise<Result> {
+  return okBody({ pools: await listPools() });
+}
+
+export async function check(x: In): Promise<Result> {
+  const problems: Problem[] = [];
+  unknownFields(x, ["pool", "strategy", "range", "settings", "depositUsd"], problems);
+  const usd = x.depositUsd;
+  if (usd !== undefined && !(typeof usd === "number" && usd > 0)) problems.push({ path: "depositUsd", message: "must be a number above 0" });
+  if (problems.length) return refusal(problems);
+  const c = await common(x);
+  if (failed(c)) return c;
+  const { pool, rules, range, live } = c;
+  return okBody({ pool: describePool(pool, live), ...checkStrategy(pool, rules, ticksFor(pool, range, live.price), live, usd as number | undefined) });
+}
+
+export async function replay(x: In): Promise<Result> {
+  const problems: Problem[] = [];
+  unknownFields(x, ["pool", "strategy", "range", "settings", "history", "days", "start", "depositUsd", "windows", "events"], problems);
+  const num = (k: string, lo: number, hi: number, dflt: number) => {
+    const v = x[k];
+    if (v === undefined) return dflt;
+    if (typeof v !== "number" || !(v >= lo && v <= hi)) problems.push({ path: k, message: `must be a number from ${lo} to ${hi}` });
+    return v as number;
+  };
+  const days = num("days", 1, 180, 30);
+  const depositUsd = num("depositUsd", 10, 1e9, 10_000);
+  const start = readTime(x.start, "start", problems);
+  if (x.history !== undefined && typeof x.history !== "string") problems.push({ path: "history", message: "a history id from list_pools" });
+  if (x.events !== undefined && typeof x.events !== "boolean") problems.push({ path: "events", message: "must be true or false" });
+  let windows: { windowDays: number; everyDays: number } | undefined;
+  if (x.windows !== undefined && x.windows !== false) {
+    const w = x.windows === true ? {} : x.windows;
+    if (!w || typeof w !== "object" || Array.isArray(w)) problems.push({ path: "windows", message: "true, or {windowDays, everyDays}" });
+    else {
+      const o = w as In;
+      for (const k of Object.keys(o)) if (!["windowDays", "everyDays"].includes(k)) problems.push({ path: `windows.${k}`, message: "unknown field; allowed: windowDays, everyDays" });
+      const wd = o.windowDays ?? 30;
+      const ed = o.everyDays ?? 7;
+      if (typeof wd !== "number" || !(wd >= 1 && wd <= 90)) problems.push({ path: "windows.windowDays", message: "must be a number from 1 to 90" });
+      if (typeof ed !== "number" || !(ed >= 1 && ed <= 90)) problems.push({ path: "windows.everyDays", message: "must be a number from 1 to 90" });
+      windows = { windowDays: wd as number, everyDays: ed as number };
+    }
+  }
+  if (problems.length) return refusal(problems);
+
+  const c = await common(x);
+  if (failed(c)) return c;
+  const { pool, rules, range, advanced, live } = c;
+  const chk = checkStrategy(pool, rules, ticksFor(pool, range, live.price), live, depositUsd);
+  if (!chk.contractAccepts)
+    return refusal(chk.allProblems.map((m) => ({ path: "strategy", message: m })), 422, { note: "the contract would refuse this strategy; check_strategy shows each problem by place" });
+
+  // a windows run covers the whole history by default; a single run covers `days`
+  const opts = { history: x.history as string | undefined, days, start, depositUsd, windows: !!windows, windowDays: windows?.windowDays, everyDays: windows?.everyDays };
+  if (windows && x.days === undefined) opts.days = x.history === "chainlink" ? 179 : 180;
+  const hist = resolveHistory(pool, opts);
+  if ("error" in hist) return refusal([{ path: "history", message: hist.error }]);
+  const other = otherPoolOf(pool, rules);
+  let otherRefTick: number | undefined;
+  if (other) {
+    try {
+      otherRefTick = (await liveState(other)).tick;
+    } catch {
+      return refusal([{ path: "strategy", message: `could not read ${other.label}'s price, which a condition uses; try again` }], 503);
+    }
+  }
+  try {
+    const out = await runEngine(engineRequest(pool, rules, range, live, advanced, opts, hist, otherRefTick));
+    return okBody({ pool: describePool(pool, live), explain: chk.explain, runsBy: chk.runsBy, replay: summarizeReplay(out, x.events === true) });
+  } catch (e) {
+    return refusal([{ path: "", message: (e as Error).message }], 502);
+  }
+}
+
+export async function prepare(x: In): Promise<Result> {
+  const problems: Problem[] = [];
+  unknownFields(x, ["pool", "strategy", "range", "settings", "owner", "amount"], problems);
+  if (typeof x.owner !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(x.owner)) problems.push({ path: "owner", message: "the wallet that will sign: 0x and 40 hex digits" });
+  // mixed case is a checksum: a wrong one is likely a typo; all-lower or all-upper has none to check
+  else if (!isAddress(x.owner, { strict: /[a-f]/.test(x.owner.slice(2)) && /[A-F]/.test(x.owner.slice(2)) }))
+    problems.push({ path: "owner", message: "the address's checksum (its mix of capitals) is wrong: check it, or send it all lower case" });
+  const a = x.amount as In | undefined;
+  if (!a || typeof a !== "object" || Array.isArray(a)) problems.push({ path: "amount", message: 'is required: {token: "base" or "quote", amount: a number of tokens}' });
+  else {
+    for (const k of Object.keys(a)) if (!["token", "amount"].includes(k)) problems.push({ path: `amount.${k}`, message: "unknown field; allowed: token, amount" });
+    if (a.token !== "base" && a.token !== "quote") problems.push({ path: "amount.token", message: "must be base or quote" });
+    if (typeof a.amount !== "number" || !(a.amount > 0)) problems.push({ path: "amount.amount", message: "must be a number of tokens above 0" });
+  }
+  if (problems.length) return refusal(problems);
+  const c = await common(x);
+  if (failed(c)) return c;
+  const { pool, rules, range, advanced, live } = c;
+  const chk = checkStrategy(pool, rules, ticksFor(pool, range, live.price), live);
+  if (!chk.contractAccepts) return refusal(chk.allProblems.map((m) => ({ path: "strategy", message: m })), 422);
+  if (!rules.down.trigger && !rules.up.trigger) return refusal([{ path: "strategy", message: "the strategy is empty: set a step for when the price falls or rises" }]);
+  try {
+    const out = await prepareOpen(pool, rules, range, advanced, a as { token: "base" | "quote"; amount: number }, getAddress((x.owner as string).toLowerCase()), live);
+    if (out.error !== undefined) return refusal([{ path: out.field ?? "", message: out.error }], out.field === "pool" ? 409 : 400);
+    return okBody({ explain: chk.explain, advice: chk.advice, ...out });
+  } catch (e) {
+    return refusal([{ path: "", message: `could not read the chain: ${(e as Error).message.split("\n")[0]}` }], 503);
+  }
+}
