@@ -15,7 +15,7 @@ check("the server gives instructions", /check_strategy/.test(client.getInstructi
 
 const { tools } = await client.listTools();
 const names = tools.map((t) => t.name).sort();
-check("five tools", JSON.stringify(names) === JSON.stringify(["check_strategy", "get_strategy_format", "list_pools", "prepare_open_position", "replay_strategy"]), names);
+check("eight tools", JSON.stringify(names) === JSON.stringify(["check_strategy", "get_strategy_format", "list_pools", "prepare_migrate_position", "prepare_open_position", "replay_strategy", "run_research", "verify_research_report"]), names);
 check("every tool says it only reads", tools.every((t) => t.annotations?.readOnlyHint === true), tools.map((t) => t.annotations));
 
 const call = async (name, args) => {
@@ -43,6 +43,14 @@ check("replay over windows", !r.isError && r.j.replay.count > 10, r.j);
 
 r = await call("prepare_open_position", { pool: 1, strategy, owner: "0x00000000000000000000000000000000000a9e17", amount: { token: "base", amount: 0.1 } });
 check("prepare returns unsigned transactions or a clear refusal", (!r.isError && r.j.transactions.length > 0) || (r.isError && r.j.errors[0].message.length > 0), r.j);
+
+r = await call("prepare_migrate_position", { position: { version: "v4", tokenId: "999999999" }, strategy });
+check("migrating a position that does not exist is a clear refusal", r.isError && r.j.errors[0].path === "position.tokenId", r.j);
+
+r = await call("run_research", { pool: 1, candidates: [{ name: "exit", strategy }, { name: "trail", strategy: { down: { trigger: { kind: "trail", trailPct: 8 }, actions: [{ kind: "withdraw", pct: 100 }] } } }] });
+check("research through MCP returns a signed report", !r.isError && r.j.report.tried === 2 && /^[0-9a-f]{64}$/.test(r.j.signature), r.j);
+const vr = await call("verify_research_report", { report: r.j.report, signature: r.j.signature });
+check("and it verifies", !vr.isError && vr.j.valid === true, vr.j);
 
 await client.close();
 console.log(failed ? `${failed} failed` : "all passed");

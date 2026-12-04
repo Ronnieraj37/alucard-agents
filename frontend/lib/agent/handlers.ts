@@ -22,6 +22,8 @@ import {
   summarizeReplay,
   ticksFor,
 } from "./core";
+import { SELECT_RULES, type SelectRule, readCandidates, runResearch, verifyReport } from "./research";
+import { prepareMigrate, readSource, targetsFor } from "./migrate";
 import { ACTION_KINDS, type Problem, type RangeInput, TRIGGER_KINDS, readAdvanced, readRange, readRules } from "./schema";
 
 export type Result = { status: number; body: Record<string, unknown> };
@@ -34,7 +36,7 @@ function unknownFields(x: In, allowed: string[], problems: Problem[]) {
   for (const k of Object.keys(x)) if (!allowed.includes(k)) problems.push({ path: k, message: `unknown field; allowed: ${allowed.join(", ")}` });
 }
 
-type Common = { pool: Pool; rules: Rules; range: RangeInput; advanced: Advanced; live: LiveState };
+export type Common = { pool: Pool; rules: Rules; range: RangeInput; advanced: Advanced; live: LiveState };
 
 /** pool + strategy + range + settings, all checked, and the pool's live price. */
 async function common(b: In): Promise<Common | Result> {
@@ -129,7 +131,10 @@ export function index(): Result {
       { method: "GET", path: "/api/v1/pools", does: "the pools, their price now, which pools each can move into, and which histories a replay can use" },
       { method: "POST", path: "/api/v1/strategies/check", body: "{pool, strategy, range?, settings?, depositUsd?}", does: "whether the contract accepts it, problems by place, advice, plain English, and who runs it (hook or keepers); instant" },
       { method: "POST", path: "/api/v1/strategies/replay", body: "{pool, strategy, range?, settings?, history?, days?, start?, depositUsd?, windows?, events?}", does: "replay on real swaps next to no strategy and to holding; windows: true replays many windows and counts how often it did better" },
-      { method: "POST", path: "/api/v1/positions/prepare", body: "{pool, strategy, range?, settings?, owner, amount: {token, amount}}", does: "unsigned transactions (approvals, then join or createOrder) for the owner's wallet to send" },
+      { method: "POST", path: "/api/v1/research", body: "{pool, candidates: [{name, strategy, range?}], select?, range?, settings?, history?, depositUsd?, windowDays?, everyDays?, purpose?}", does: "tries every candidate on training history (to 2026-07-31), picks one by the rule, and scores only that one on held-out history (2026-08-01 on); returns a signed report of every trial" },
+      { method: "POST", path: "/api/v1/research/verify", body: "{report, signature}", does: "whether a research report is unchanged since this server signed it" },
+      { method: "POST", path: "/api/v1/positions/prepare", body: "{pool, strategy, range?, settings?, owner, amount: {token, amount}}", does: "unsigned transactions (approvals, then join or createOrder) for the owner's wallet to send, and what the strategy's swaps would cost today (Uniswap v4 Quoter)" },
+      { method: "POST", path: "/api/v1/positions/migrate", body: "{position: {version: v3|v4, tokenId}, strategy, pool?, range?, settings?, owner?}", does: "an existing Uniswap position under a strategy: unsigned calls that close it on Uniswap's position manager and reopen the same tokens in an Alucard pool with the strategy" },
     ],
     mcp: "the same operations as MCP tools: POST /api/mcp (Streamable HTTP)",
     errors: "every refusal is {ok:false, errors:[{path, message}]}; path names the field to fix",
@@ -238,9 +243,91 @@ export async function prepare(x: In): Promise<Result> {
   if (!rules.down.trigger && !rules.up.trigger) return refusal([{ path: "strategy", message: "the strategy is empty: set a step for when the price falls or rises" }]);
   try {
     const out = await prepareOpen(pool, rules, range, advanced, a as { token: "base" | "quote"; amount: number }, getAddress((x.owner as string).toLowerCase()), live);
-    if (out.error !== undefined) return refusal([{ path: out.field ?? "", message: out.error }], out.field === "pool" ? 409 : 400);
+    if (out.error !== undefined) return refusal([{ path: out.field ?? "", message: out.error }], out.field === "pool" || out.field === "strategy" ? 409 : 400);
     return okBody({ explain: chk.explain, advice: chk.advice, ...out });
   } catch (e) {
     return refusal([{ path: "", message: `could not read the chain: ${(e as Error).message.split("\n")[0]}` }], 503);
   }
+}
+
+// ---------------------------------------------------------------- migrate: an existing Uniswap position under a strategy
+
+/** An existing Uniswap v3 or v4 position, closed on Uniswap's own contract and reopened with a strategy. */
+export async function migrate(x: In): Promise<Result> {
+  const problems: Problem[] = [];
+  unknownFields(x, ["position", "pool", "strategy", "range", "settings", "owner"], problems);
+  const pos = x.position as In | undefined;
+  let version: "v3" | "v4" | undefined;
+  let tokenId: bigint | undefined;
+  if (!pos || typeof pos !== "object" || Array.isArray(pos)) problems.push({ path: "position", message: 'is required: {version: "v3" or "v4", tokenId: the Uniswap position NFT id}' });
+  else {
+    for (const k of Object.keys(pos)) if (!["version", "tokenId"].includes(k)) problems.push({ path: `position.${k}`, message: "unknown field; allowed: version, tokenId" });
+    if (pos.version !== "v3" && pos.version !== "v4") problems.push({ path: "position.version", message: "v3 (NonfungiblePositionManager) or v4 (PositionManager)" });
+    else version = pos.version;
+    const id = pos.tokenId;
+    if ((typeof id === "number" && Number.isSafeInteger(id) && id > 0) || (typeof id === "string" && /^[1-9]\d{0,77}$/.test(id))) tokenId = BigInt(id);
+    else problems.push({ path: "position.tokenId", message: "the position NFT id: a whole number above 0 (a string for big ids)" });
+  }
+  if (x.owner !== undefined && (typeof x.owner !== "string" || !isAddress(x.owner, { strict: false }))) problems.push({ path: "owner", message: "0x and 40 hex digits" });
+  const r = readRules(x.strategy);
+  const g = x.range === undefined ? { range: undefined, problems: [] } : readRange(x.range);
+  const a = readAdvanced(x.settings);
+  problems.push(...r.problems, ...g.problems, ...a.problems);
+  if (problems.length || !r.rules || !a.advanced || !version || tokenId === undefined) return refusal(problems);
+  if (!r.rules.down.trigger && !r.rules.up.trigger) return refusal([{ path: "strategy", message: "the strategy is empty: set a step for when the price falls or rises" }]);
+  try {
+    const e = await readSource({ version, tokenId });
+    if ("error" in e) return refusal([{ path: "position.tokenId", message: e.error }], e.status);
+    if (typeof x.owner === "string" && x.owner.toLowerCase() !== e.owner.toLowerCase())
+      return refusal([{ path: "owner", message: `this position belongs to ${e.owner}: only that wallet can close it` }], 409);
+    if (e.liquidity === 0n) return refusal([{ path: "position.tokenId", message: "this position has no liquidity left: there is nothing to move (collect its fees on Uniswap)" }], 409);
+    const fits = targetsFor(e);
+    if (!fits.length) return refusal([{ path: "position", message: "no Alucard pool has this position's two tokens: list_pools shows the pairs there are" }], 409);
+    let pool = fits[0];
+    if (x.pool !== undefined) {
+      const want = findPool(x.pool);
+      if (!want) return refusal([{ path: "pool", message: "unknown pool: give its index or name from list_pools" }]);
+      if (!fits.some((p) => p.index === want.index)) return refusal([{ path: "pool", message: `pool ${want.index} does not hold this position's two tokens; these do: ${fits.map((p) => p.index).join(", ")}` }]);
+      pool = want;
+    }
+    const live = await liveState(pool);
+    const out = await prepareMigrate({ source: e, pool, rules: r.rules, range: g.range ?? undefined, advanced: a.advanced, live });
+    if (out.status !== 200) return refusal(out.errors as Problem[], out.status);
+    return okBody(out.body as object);
+  } catch (err) {
+    return refusal([{ path: "", message: `could not read the chain: ${(err as Error).message.split("\n")[0]}` }], 503);
+  }
+}
+
+// ---------------------------------------------------------------- research
+
+export async function research(x: In): Promise<Result> {
+  const problems: Problem[] = [];
+  unknownFields(x, ["pool", "candidates", "select", "range", "settings", "history", "depositUsd", "windowDays", "everyDays", "purpose"], problems);
+  const rule = x.select ?? "mostWindowsBeatNoStrategy";
+  if (typeof rule !== "string" || !(rule in SELECT_RULES)) problems.push({ path: "select", message: `one of: ${Object.keys(SELECT_RULES).join(", ")}` });
+  const num = (k: string, lo: number, hi: number, dflt: number) => {
+    const v = x[k];
+    if (v === undefined) return dflt;
+    if (typeof v !== "number" || !Number.isInteger(v) || v < lo || v > hi) problems.push({ path: k, message: `a whole number from ${lo} to ${hi}` });
+    return v as number;
+  };
+  const windowDays = num("windowDays", 7, 45, 21);
+  const everyDays = num("everyDays", 1, 30, 7);
+  const depositUsd = num("depositUsd", 10, 1e9, 10_000);
+  if (x.history !== undefined && typeof x.history !== "string") problems.push({ path: "history", message: "a recorded history id from list_pools" });
+  if (x.purpose !== undefined && (typeof x.purpose !== "string" || x.purpose.length > 500)) problems.push({ path: "purpose", message: "what the owner asked for, in up to 500 characters" });
+  const g = readRange(x.range);
+  problems.push(...g.problems);
+  const candidates = g.range ? readCandidates(x.candidates, g.range, problems) : [];
+  if (problems.length) return refusal(problems);
+  // the shared fields, checked once (the strategy here is a stand-in: candidates carry their own)
+  const c = await common({ pool: x.pool, strategy: {}, range: x.range, settings: x.settings });
+  if (failed(c)) return c;
+  return runResearch(c, candidates, { rule: rule as SelectRule, history: x.history as string | undefined, depositUsd, windowDays, everyDays, purpose: x.purpose as string | undefined });
+}
+
+export function verify(x: In): Result {
+  const v = verifyReport(x.report, x.signature);
+  return v.note ? refusal([{ path: "", message: v.note }]) : okBody(v);
 }

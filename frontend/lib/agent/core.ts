@@ -9,6 +9,7 @@ import { CORE, POOLS, type Pool, amountsFor, liquidityFor, maxUsable, minUsable,
 import { routeOf } from "../route";
 import { type Advanced, type LaneId, type Rules, allErrors, contractValid, createParams, describeBack, describeLane, encodeRules, sharedToken, validate } from "../rules";
 import type { RangeInput } from "./schema";
+import { exitCost } from "./uniswap";
 
 export const API_VERSION = "1";
 export const chainInfo = () => ({ chainId: CHAIN_ID, name: CHAINS[CHAIN_ID].label });
@@ -29,7 +30,8 @@ export const RECORDED: { key: string; pair: [string, string]; feePct: number; la
 /** The recorded swaps cover 5 April to 3 October 2026 (to the end of that day, UTC). */
 export const RECORDED_FROM = 1775347200;
 export const RECORDED_TO = 1791072000;
-const DAY = 86400;
+export const DAY_SECONDS = 86400;
+const DAY = DAY_SECONDS;
 const sym = (s: string) => (s === "ETH" ? "WETH" : s);
 
 /** The recorded histories for a pool's pair, the matching fee tier first; "chainlink" is always possible. */
@@ -138,7 +140,10 @@ export function checkStrategy(p: Pool, rules: Rules, ticks: [number, number], li
 
 // ---------------------------------------------------------------- replay
 
-export type ReplayOptions = { history?: string; days: number; start?: number; depositUsd: number; windows?: boolean; windowDays?: number; everyDays?: number };
+export type ReplayOptions = { history?: string; days: number; start?: number; depositUsd: number; windows?: boolean; windowDays?: number; everyDays?: number; from?: number; to?: number };
+
+/** A research run trains on the recorded history before this moment and keeps the rest back for one final score. */
+export const RESEARCH_SPLIT = 1785542400; // 2026-08-01 00:00 UTC
 
 function backtestUrl(): string {
   if (process.env.BACKTEST_URL) return process.env.BACKTEST_URL;
@@ -192,7 +197,7 @@ export function engineRequest(p: Pool, rules: Rules, range: RangeInput, live: Li
     keeperFeeBps: adv.keeperFeeBps,
     slippagePct: adv.slippagePct,
     delaySec: 12,
-    ...(opts.windows ? { mode: "windows", windowDays: opts.windowDays ?? 30, everyDays: opts.everyDays ?? 7 } : {}),
+    ...(opts.windows ? { mode: "windows", windowDays: opts.windowDays ?? 30, everyDays: opts.everyDays ?? 7, from: opts.from, to: opts.to } : {}),
   };
 }
 
@@ -231,6 +236,7 @@ export function summarizeReplay(out: Record<string, unknown>, includeEvents: boo
         hold: r2(w.hold),
         runs: w.runs,
       })),
+      period: typeof o.from === "number" ? { from: new Date((o.from as number) * 1000).toISOString().slice(0, 10), to: new Date((o.to as number) * 1000).toISOString().slice(0, 10) } : undefined,
       count: o.count,
       independentWindows: o.independent,
       windowDays: o.windowDays,
@@ -280,28 +286,37 @@ export function summarizeReplay(out: Record<string, unknown>, includeEvents: boo
 
 export type Amount = { token: "base" | "quote"; amount: number };
 
-/** The transactions that open this position with this strategy, unsigned: approvals still missing, then join (the
- * hook runs it) or createOrder (keepers run it). The API never signs; the owner's wallet does, and becomes the owner.
- * Amounts get the app's 2% headroom; liquidity is taken 0.01% under what the tokens buy, as the app does. */
-export async function prepareOpen(p: Pool, rules: Rules, range: RangeInput, adv: Advanced, amt: Amount, owner: `0x${string}`, live: LiveState) {
-  const ticks = ticksFor(p, range, live.price);
+/** A position's value in dollars, when the pool's quote token is a dollar (raw token amounts in, at `price`). */
+export function usdValue(p: Pool, a0: number, a1: number, price: number): number | undefined {
+  if (!/^(USD|DAI)/.test(p.quote.symbol)) return undefined;
+  const base = (p.base.address === p.token0.address ? a0 : a1) / 10 ** p.base.decimals;
+  const quote = (p.quote.address === p.token0.address ? a0 : a1) / 10 ** p.quote.decimals;
+  return base * price + quote;
+}
+
+export type Tx = { why: string; to: `0x${string}`; data: `0x${string}`; value: string };
+export type OpenLimits = { liquidity: bigint; max0: bigint; max1: bigint };
+
+/** The approvals still missing, then join (the hook runs it) or createOrder (keepers run it), for this liquidity and
+ * these most-tokens-taken. Shared by opening a new position and by moving an existing Uniswap position in. */
+export async function openTransactions(p: Pool, rules: Rules, ticks: [number, number], adv: Advanced, owner: `0x${string}`, live: LiveState, lim: OpenLimits, usd?: number) {
   const [tl, tu] = ticks;
-  const tok = amt.token === "base" ? p.base : p.quote;
-  const L = liquidityFor(live.sqrtPrice, tl, tu, amt.amount * 10 ** tok.decimals, tok.address === p.token0.address);
-  if (!isFinite(L) || L <= 0)
-    return { field: "amount.token", error: `this range is entirely on one side of the price: it takes only ${amt.token === "base" ? p.quote.symbol : p.base.symbol}; give the amount in that token` };
-  const [a0, a1] = amountsFor(live.sqrtPrice, tl, tu, L);
-  const max0 = BigInt(Math.ceil(a0 * 1.02)) + 1n;
-  const max1 = BigInt(Math.ceil(a1 * 1.02)) + 1n;
-  const liquidity = BigInt(Math.floor(L * 0.9999));
+  const { liquidity, max0, max1 } = lim;
   const value = p.token0.native ? max0 : 0n;
-  const usd = /^(USD|DAI)/.test(p.quote.symbol) ? (p.base.address === p.token0.address ? a0 / 10 ** p.base.decimals : a1 / 10 ** p.base.decimals) * live.price + (p.quote.address === p.token0.address ? a0 : a1) / 10 ** p.quote.decimals : undefined;
   const route = routeOf(p, rules, ticks, live.tick, usd);
   if (route.by === "hook" && !live.nearChainlink)
-    return { error: "this pool's price is too far from Chainlink's right now, so the hook takes no deposit (join would revert with PriceMoved); try again when they agree, or use a strategy keepers run", field: "pool" };
+    return { error: "this pool's price is too far from Chainlink's right now, so the hook takes no deposit (join would revert with PriceMoved); try again when they agree, or use a strategy keepers run", field: "pool" } as const;
+  // a trailing condition starts from the price of the pool it reads, and the contract takes that price only near
+  // Chainlink's (createOrder reverts NoPrice otherwise)
+  const trails = [rules.down, rules.up, rules.plan?.back.down, rules.plan?.back.up].flatMap((l) => [l?.trigger, l?.trigger2]).filter((t) => t?.kind === "trail");
+  for (const i of new Set(trails.map((t) => t!.poolIndex ?? p.index))) {
+    const q = poolByIndex(i);
+    const near = i === p.index ? live.nearChainlink : q ? (await liveState(q)).nearChainlink : false;
+    if (!near)
+      return { error: `pool ${i}'s price is too far from Chainlink's right now, and a trailing condition starts from that price: createOrder would revert (NoPrice). Try again when they agree, or use a condition without a trail`, field: "strategy" } as const;
+  }
   const spender = route.by === "hook" ? CORE.sharedPositions : CORE.conditionalOrders;
-
-  const txs: { why: string; to: `0x${string}`; data: `0x${string}`; value: string }[] = [];
+  const txs: Tx[] = [];
   for (const [t, need] of [
     [p.token0, max0],
     [p.token1, max1],
@@ -325,6 +340,28 @@ export async function prepareOpen(p: Pool, rules: Rules, range: RangeInput, adv:
       data: encodeFunctionData({ abi: conditionalOrdersAbi, functionName: "createOrder", args: [createParams(p, ticks, { liquidity, amount0Max: max0, amount1Max: max1 }, adv, rules)] }),
       value: value.toString(),
     });
+  return { route, txs };
+}
+
+/** The transactions that open this position with this strategy, unsigned: approvals still missing, then join (the
+ * hook runs it) or createOrder (keepers run it). The API never signs; the owner's wallet does, and becomes the owner.
+ * Amounts get the app's 2% headroom; liquidity is taken 0.01% under what the tokens buy, as the app does. */
+export async function prepareOpen(p: Pool, rules: Rules, range: RangeInput, adv: Advanced, amt: Amount, owner: `0x${string}`, live: LiveState) {
+  const ticks = ticksFor(p, range, live.price);
+  const [tl, tu] = ticks;
+  const tok = amt.token === "base" ? p.base : p.quote;
+  const L = liquidityFor(live.sqrtPrice, tl, tu, amt.amount * 10 ** tok.decimals, tok.address === p.token0.address);
+  if (!isFinite(L) || L <= 0)
+    return { field: "amount.token", error: `this range is entirely on one side of the price: it takes only ${amt.token === "base" ? p.quote.symbol : p.base.symbol}; give the amount in that token` };
+  const [a0, a1] = amountsFor(live.sqrtPrice, tl, tu, L);
+  const max0 = BigInt(Math.ceil(a0 * 1.02)) + 1n;
+  const max1 = BigInt(Math.ceil(a1 * 1.02)) + 1n;
+  const liquidity = BigInt(Math.floor(L * 0.9999));
+  const usd = usdValue(p, a0, a1, live.price);
+  const open = await openTransactions(p, rules, ticks, adv, owner, live, { liquidity, max0, max1 }, usd);
+  if ("error" in open) return open;
+  const { route, txs } = open;
+  const cost = await exitCost(client() as never, p, rules, ticks, L * 0.9999, live.price).catch((e: Error) => ({ error: e.message.split("\n")[0] }));
   const human = (raw: number, d: number) => raw / 10 ** d;
   return {
     chainId: CHAIN_ID,
@@ -335,6 +372,7 @@ export async function prepareOpen(p: Pool, rules: Rules, range: RangeInput, adv:
       [p.token1.symbol]: { expected: human(a1, p.token1.decimals), atMost: human(Number(max1), p.token1.decimals) },
     },
     range: { tickLower: tl, tickUpper: tu },
+    exitCost: cost,
     transactions: txs,
     note: "Send these in order from the owner's wallet. Whoever sends the last one owns the position; nobody else can withdraw it.",
     warnings: live.nearChainlink ? [] : ["this pool's price is too far from Chainlink's right now: the order opens, but no step runs until they agree again"],

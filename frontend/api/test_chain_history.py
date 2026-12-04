@@ -189,6 +189,33 @@ def test_rerange_both_ways_follows_the_new_range():
     assert -600 < fired[1][0] < 300  # past the new bottom (about 360 - 60), long before the old bottom (-600)
 
 
+def test_bounded_windows_stay_inside_their_period():
+    """A research run trains on windows before a split and scores after it: no window may cross the split."""
+    s, _, ts = series(path(24 * 120))  # 120 days, hourly
+    split = float(ts[0]) + 70 * 86400
+    real_series_for, real_run = e.series_for, e.run
+    seen: list[tuple[float, float]] = []
+
+    def fake_run(req, _s):
+        seen.append((req["start"], req["start"] + req["days"] * 86400))
+        return {"start": req["start"], "rules": {"final": 1.0, "runs": 0}, "noRules": {"final": 1.0}, "hold": {"final": 1.0}}
+
+    try:
+        e.series_for, e.run = (lambda req, since=None: s), fake_run
+        train = e.run_windows({"from": None, "to": split}, 21, 7)
+        assert seen and all(end <= split for _, end in seen), seen
+        assert train["to"] == split
+        seen.clear()
+        held = e.run_windows({"from": split}, 21, 7)
+        assert seen and all(start >= split for start, _ in seen), seen
+        assert held["count"] == len(seen) and held["from"] == split
+        seen.clear()
+        whole = e.run_windows({}, 21, 7)  # no bounds: the whole history, as before
+        assert whole["count"] == len(seen) > train["count"] + held["count"]
+    finally:
+        e.series_for, e.run = real_series_for, real_run
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

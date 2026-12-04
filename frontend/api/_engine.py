@@ -1231,6 +1231,11 @@ def run_windows(req: dict, window_days: int = 30, every_days: int = 7) -> dict:
     """The same rules over every window_days-long window starting every every_days."""
     s = series_for(req, since=time.time() - 200 * 86400)
     t0, t1 = float(s.ts[0]), float(s.ts[-1])
+    # optional bounds (unix seconds): only windows that lie wholly inside [from, to] (a research run's train or holdout)
+    if req.get("from") is not None:
+        t0 = max(t0, float(req["from"]))
+    if req.get("to") is not None:
+        t1 = min(t1, float(req["to"]))
     out = []
     start = t0
     caveats: list[str] = []
@@ -1261,5 +1266,7 @@ def run_windows(req: dict, window_days: int = 30, every_days: int = 7) -> dict:
         "everyDays": every_days,
         # windows start every few days, so they overlap: this many share no days
         "independent": max(1, int((t1 - t0) // (window_days * 86400))),
+        "from": t0,
+        "to": t1,
         "caveats": caveats,
     }

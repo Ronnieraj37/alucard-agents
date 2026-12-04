@@ -2,14 +2,18 @@
 // without writing HTTP. Stateless: every request gets a fresh server, so it runs on serverless functions.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { FORMAT, HONESTY, type Result, WHAT, check, pools, prepare, replay } from "./handlers";
+import { FORMAT, HONESTY, type Result, WHAT, check, migrate, pools, prepare, replay, research, verify } from "./handlers";
+import { SELECT_RULES } from "./research";
 
 const INSTRUCTIONS = `${WHAT}
 
 How to use it: call get_strategy_format once, then list_pools to see pools and their prices. Write a strategy and call
 check_strategy until contractAccepts is true (every problem names its field). Then replay_strategy, with windows: true
-to see many periods rather than one. If the owner wants it, prepare_open_position returns unsigned transactions for
-the owner's wallet; never present them as sent.
+to see many periods rather than one. To choose between several strategies, use run_research: it picks on training
+history and scores the choice on held-out history, which keeps you from fitting the past. If the owner wants it, prepare_open_position returns unsigned transactions for
+the owner's wallet; never present them as sent. If the owner already has a Uniswap position (a v3 or v4 position NFT),
+prepare_migrate_position closes it on Uniswap's contract and reopens the same tokens with the strategy, keeping its
+range unless you send one. Both report exitCost: what the strategy's swaps would cost at the pool's depth today.
 
 ${HONESTY} Never tell the owner a strategy will earn or beat holding.`;
 
@@ -85,6 +89,40 @@ export function makeServer() {
   );
 
   s.registerTool(
+    "run_research",
+    {
+      title: "Research: pick a strategy on history, score it on unseen history",
+      description:
+        "Send every candidate strategy you are considering (1-12) and a selection rule. Each is replayed on training history (2026-04-05 to 2026-07-31) only; the rule picks one; only that one is replayed on held-out history (2026-08-01 to 2026-10-03) it never saw, next to no strategy and holding. Returns a signed report of every trial. Use this instead of tuning with replay_strategy when you are choosing between strategies: the held-out score is the honest one. Show the owner the report's summary, including how many candidates were tried.",
+      inputSchema: {
+        pool,
+        candidates: z.array(z.object({ name: z.string(), strategy, range })).min(1).max(12).describe("every strategy you are considering, in your order of preference (ties go to the earlier one)"),
+        select: z.enum(Object.keys(SELECT_RULES) as [keyof typeof SELECT_RULES]).optional().describe(Object.entries(SELECT_RULES).map(([k, v]) => `${k}: ${v}`).join("; ") + ". Default mostWindowsBeatNoStrategy."),
+        range: range.describe("the range for candidates that give none (default -5/+5%)"),
+        settings,
+        history: z.string().optional().describe("a recorded history id from list_pools (not chainlink)"),
+        depositUsd: z.number().int().optional().describe("default 10000"),
+        windowDays: z.number().int().optional().describe("7-45, default 21"),
+        everyDays: z.number().int().optional().describe("1-30, default 7"),
+        purpose: z.string().optional().describe("what the owner asked for, recorded in the report"),
+      },
+      annotations: READ,
+    },
+    async (args) => reply(await research(bodyOf(args))),
+  );
+
+  s.registerTool(
+    "verify_research_report",
+    {
+      title: "Verify a research report",
+      description: "Whether a research report is exactly as this server signed it (nothing edited).",
+      inputSchema: { report: z.record(z.string(), z.unknown()), signature: z.string() },
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => reply(verify(bodyOf(args))),
+  );
+
+  s.registerTool(
     "prepare_open_position",
     {
       title: "Prepare the transactions to open a position",
@@ -101,6 +139,25 @@ export function makeServer() {
       annotations: READ,
     },
     async (args) => reply(await prepare(bodyOf(args))),
+  );
+
+  s.registerTool(
+    "prepare_migrate_position",
+    {
+      title: "Bring an existing Uniswap position under a strategy",
+      description:
+        "For an owner who already holds a Uniswap position NFT (v4 PositionManager or v3 NonfungiblePositionManager): unsigned calls that close it on Uniswap's contract (its tokens and fees go to the owner) and reopen the same tokens in an Alucard pool with this strategy, in its own range unless range is given. Only the wallet holding the NFT can send them. Nothing is signed or sent.",
+      inputSchema: {
+        position: z.object({ version: z.enum(["v3", "v4"]), tokenId: z.union([z.number().int().positive(), z.string()]) }).describe("the Uniswap position: v3 or v4, and its NFT id"),
+        strategy,
+        pool: pool.optional().describe("the Alucard pool to move into (default: the position's own pool, else one with the same two tokens)"),
+        range: z.record(z.string(), z.unknown()).optional().describe("leave out to keep the position's own range; else {lowPct, highPct}, {low, high} or {full: true}"),
+        settings,
+        owner: z.string().optional().describe("the wallet you expect holds the position; refused if it does not"),
+      },
+      annotations: READ,
+    },
+    async (args) => reply(await migrate(bodyOf(args))),
   );
 
   return s;
