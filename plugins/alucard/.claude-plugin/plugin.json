@@ -1,0 +1,25 @@
+{
+  "name": "alucard",
+  "version": "1.0.0",
+  "description": "Protect and automate Uniswap LP positions with strategies the contracts enforce: write, check, replay on real swaps, research, open, or bring an existing Uniswap v3/v4 position under a strategy",
+  "author": {
+    "name": "Alucard"
+  },
+  "skills": [
+    "./skills/alucard-lp-strategies"
+  ],
+  "mcpServers": [
+    "./.mcp.json"
+  ],
+  "keywords": [
+    "uniswap",
+    "uniswap-v4",
+    "uniswap-v3",
+    "liquidity",
+    "lp",
+    "stop-loss",
+    "rebalance",
+    "hooks",
+    "backtest"
+  ]
+}

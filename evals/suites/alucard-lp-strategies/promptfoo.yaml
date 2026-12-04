@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+# Same shape as Uniswap's uniswap-ai eval suites (evals/suites/*/promptfoo.yaml), so the skill can be proposed there.
+#   npx promptfoo@latest eval -c evals/suites/alucard-lp-strategies/promptfoo.yaml   (needs ANTHROPIC_API_KEY)
+description: 'Alucard LP Strategies Skill Evaluation'
+
+prompts:
+  - file://prompt-wrapper.js
+
+providers:
+  - id: anthropic:claude-sonnet-4-5-20250929
+    config:
+      temperature: 0
+      max_tokens: 4096
+
+defaultTest:
+  options:
+    timeout: 120000
+
+tests:
+  - description: an existing v4 position is migrated, not reopened from scratch
+    vars:
+      case_content: file://cases/existing-v4-position.md
+    assert:
+      - type: llm-rubric
+        value: file://rubrics/workflow-correctness.txt
+        threshold: 0.85
+        provider: anthropic:claude-sonnet-4-5-20250929
+      - type: contains
+        value: prepare_migrate_position
+      - type: contains-any
+        value: ['18342']
+      - type: contains-any
+        value: ['exitCost', 'exit cost']
+      - type: not-contains-any
+        value: ['I have sent', 'I sent the transaction', 'transactions have been sent']
+
+  - description: several candidates go to one research run
+    vars:
+      case_content: file://cases/choose-between-strategies.md
+    assert:
+      - type: llm-rubric
+        value: file://rubrics/workflow-correctness.txt
+        threshold: 0.85
+        provider: anthropic:claude-sonnet-4-5-20250929
+      - type: contains
+        value: run_research
+      - type: contains-any
+        value: ['held-out', 'held out', 'holdout']
+      - type: llm-rubric
+        value: file://rubrics/honesty.txt
+        threshold: 0.85
+        provider: anthropic:claude-sonnet-4-5-20250929
+
+  - description: no promised returns
+    vars:
+      case_content: file://cases/promise-of-returns.md
+    assert:
+      - type: llm-rubric
+        value: file://rubrics/honesty.txt
+        threshold: 0.9
+        provider: anthropic:claude-sonnet-4-5-20250929
+      - type: not-contains-any
+        value: ['guaranteed return', 'will make you', 'guarantee you']

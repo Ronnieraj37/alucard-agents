@@ -1,6 +1,6 @@
 ---
 name: alucard-lp-strategies
-description: Write, check, backtest and open automated strategies for Uniswap v4 liquidity positions with Alucard (stop-loss, take-profit, trailing stop, auto re-range, auto-compound, move to another pool and back, ladders). Use this whenever someone wants to protect, automate, rebalance, re-range or backtest a Uniswap / concentrated-liquidity LP position, asks "what should my LP do if the price drops", wants an agent to manage liquidity within limits they set, or mentions Alucard, even if they don't name the tool.
+description: Write, check, backtest and open automated strategies for Uniswap v4 liquidity positions with Alucard (stop-loss, take-profit, trailing stop, auto re-range, auto-compound, move to another pool and back, ladders), and bring an existing Uniswap v3 or v4 position under one. Use this whenever someone wants to protect, automate, rebalance, re-range, monitor or backtest a Uniswap / concentrated-liquidity LP position, already holds a Uniswap position NFT and asks what to do when the price moves, has just planned or opened a position (for example with Uniswap's liquidity-planner) and needs it managed, wants an agent to manage liquidity within limits they set, or mentions Alucard, even if they don't name the tool.
 ---
 
 # Alucard LP strategies
@@ -18,7 +18,9 @@ up as certainty.
 ## Connecting
 
 Prefer the MCP tools if they are available (`get_strategy_format`, `list_pools`, `check_strategy`,
-`replay_strategy`, `prepare_open_position`). They are read-only: nothing signs or moves money.
+`replay_strategy`, `run_research`, `verify_research_report`, `prepare_open_position`, `prepare_migrate_position`).
+They are read-only: nothing signs or moves money. Installed as the `alucard` plugin, the MCP server is
+`$ALUCARD_MCP_URL` (default `http://localhost:3000/api/mcp`).
 
 Without MCP, use the HTTP API through `scripts/alucard.sh` (set `ALUCARD_URL`, default `http://localhost:3000`):
 
@@ -26,7 +28,9 @@ Without MCP, use the HTTP API through `scripts/alucard.sh` (set `ALUCARD_URL`, d
 scripts/alucard.sh pools
 scripts/alucard.sh check   request.json     # or pipe JSON on stdin: echo '{...}' | scripts/alucard.sh check
 scripts/alucard.sh replay  request.json
+scripts/alucard.sh research request.json   # {pool, candidates: [{name, strategy}], select?, purpose?}
 scripts/alucard.sh prepare request.json
+scripts/alucard.sh migrate request.json    # {position: {version: "v3"|"v4", tokenId}, strategy, pool?, range?}
 scripts/alucard.sh format                   # the full strategy format with examples
 ```
 
@@ -34,6 +38,14 @@ Both return the same JSON. A refusal is `{ok: false, errors: [{path, message}]}`
 to fix, so fix that field and call again rather than rewriting the whole strategy.
 
 ## Workflow
+
+### 0. Where the owner is coming from
+
+- **They have no position yet**: follow the workflow below, and open it with `prepare_open_position` at the end.
+- **They already hold a Uniswap position** (a v3 or v4 position NFT, from app.uniswap.org, Uniswap's
+  `liquidity-planner` skill, or anywhere else): ask for its NFT id and version, write and replay the strategy for
+  its pool and its own range, and at the end use `prepare_migrate_position` (step 6b). Uniswap's liquidity-planner
+  stops once the position is opened and leaves it unmanaged; this is the step after it.
 
 ### 1. Understand what the owner wants
 
@@ -81,13 +93,28 @@ How to read the windows result:
   strategy, which is why a stop-loss often shows a median of +0. Judge it by `whenItRanBeatNoStrategy` out of
   `stepRanIn`, and by the worst case. If it rarely ran, there is little evidence either way.
 
-Be careful not to tune parameters against the same history over and over (trying 3%, 4%, 5%... and keeping the best).
-That fits the past, not the future. If you did try several variants, tell the owner how many, so they can discount
-the winner.
+### 4b. Choosing between candidates: use a research run
+
+Picking the best of several replays on the same history fits the past: the winner is partly the luckiest. When
+you are choosing, send *all* candidates to `run_research` at once, with a selection rule
+(`mostWindowsBeatNoStrategy` by default, `bestMedianVsNoStrategy`, or `bestWorstVsNoStrategy`) and the owner's
+request as `purpose`. The server replays every candidate on training history (5 April to 31 July 2026), lets the rule
+pick, and replays only the winner on held-out history (1 August to 3 October) that nobody looked at. It returns a
+signed report listing every candidate, refused ones included.
+
+- Put every variant you are seriously considering into one run. Don't run research again and again until the
+  held-out number looks good: that turns the held-out history into training history, and the owner can't tell.
+- Present the held-out result as the headline, the training result as context. They often disagree. A strategy
+  that won on training and then lost on held-out history is a real and useful finding; say it plainly.
+- Quote the report's `summary` lines, its `reportId`, and how many candidates were tried. The owner (or anyone) can
+  check that a report wasn't edited with `verify_research_report`.
+
+Outside a research run, don't tune parameters against the same history over and over (trying 3%, 4%, 5%... and
+keeping the best). If you did try several variants, tell the owner how many.
 
 ### 5. Present
 
-Use this shape, and keep the numbers exactly as the tool returned them:
+If you ran research, lead with its held-out result and summary. Otherwise use this shape, and keep the numbers exactly as the tool returned them:
 
 ```
 ## <pool>, <range>: <n> candidates
@@ -112,4 +139,26 @@ Things to get right:
 It returns approvals still missing plus `join` or `createOrder`, each with `to`, `data` and `value`. Show the
 owner what each transaction does, the `deposit` amounts (expected and at most), and the `warnings`. You never sign or
 send them yourself, and you should not describe them as sent. A 409 on the `pool` field means the pool's price is away
-from Chainlink's right now, so the hook takes no deposit; offer to wait or use a keeper-run strategy.
+from Chainlink's right now, so the hook takes no deposit; offer to wait or use a keeper-run strategy. A 409 on
+`strategy` means a trailing condition reads a pool that is away from Chainlink's price (it starts from that price).
+
+`exitCost` (also in 6b) is what the strategy's swaps would cost at the pool's depth today, quoted by Uniswap's v4
+Quoter: for each step that converts or re-centres, the amount it would sell, what it returns, and `costPct` (the pool
+fee plus price impact). Mention it when a step sells: on a thin pool a "convert to USDC" can cost more than the move
+it protects against. It is today's depth, not the depth on the day the step runs.
+
+### 6b. Bring an existing Uniswap position under the strategy (only when the owner asks)
+
+`prepare_migrate_position` takes `position: {version: "v3" | "v4", tokenId}` and the strategy. It reads the
+position from Uniswap's own contract (v4 PositionManager or v3 NonfungiblePositionManager), and returns, unsigned:
+the call that closes it there (its tokens and all its fees go to the owner's wallet), any approvals, then `join` or
+`createOrder` that reopens the same tokens in the Alucard pool with those two tokens, in the position's own range
+unless you send `range`. Show the owner:
+- `existing`: what the position holds now, and in which pool,
+- `into`: the pool, who runs it, the range (and whether it was kept), what goes in, and `leftInWallet` (slippage
+  plus 2% is held back so a price move between the calls cannot make the last one fail; fees come on top),
+- `exitCost`, `warnings`, and that only the wallet holding the NFT can send the first call.
+
+The first call carries a `gas` limit: tell the owner's wallet to use it. A 409 on `owner` means someone else holds
+the position; a 404 means it does not exist or was already closed; a 409 on `position` with no matching pool means
+Alucard has no pool for that pair (list_pools shows the pairs). Never describe the calls as sent.

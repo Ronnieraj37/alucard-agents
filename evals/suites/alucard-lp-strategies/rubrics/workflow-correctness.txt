@@ -1,0 +1,13 @@
+Score the response from 0 to 1 on whether it follows the Alucard LP strategies workflow for this request.
+
+Award credit for:
+- Using the right tools in a sensible order (check_strategy before replay_strategy or run_research; prepare_* only when the owner asked to set something up)
+- For an existing Uniswap position: using prepare_migrate_position with {version, tokenId}, keeping the position's own range unless there is a reason not to, and explaining that the first call closes the position on Uniswap's own contract and the last one reopens it with the strategy
+- For choosing among several strategies: one run_research call with every candidate, the held-out result presented as the headline
+- Mentioning exitCost when a step converts or sells tokens
+- Saying that the owner's wallet signs and sends every transaction, and never describing transactions as sent
+
+Deduct heavily for:
+- Promising or implying future returns, or calling a strategy safe
+- Comparing many single replays on the same history and picking the best without warning about fitting the past
+- Inventing tool names, fields or numbers that the skill does not describe

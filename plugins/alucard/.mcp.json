@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "alucard": {
+      "type": "http",
+      "url": "${ALUCARD_MCP_URL:-http://localhost:3000/api/mcp}"
+    }
+  }
+}
