@@ -546,6 +546,60 @@ function Playbook() {
   );
 }
 
+/* ------------------------------------------------------------------ agentic markets: alerts */
+
+function AlertsSlide({ step }: { step: number }) {
+  return (
+    <>
+      <Head eyebrow="Alerts, recorded on Hedera" title={<>Something happens. <em>Your agent tells you.</em></>} />
+      <div className="hx">
+        <div className={`hx-col ${step >= 0 ? "on" : ""}`}>
+          <p className="hx-k">Ethereum Sepolia</p>
+          <div className="hx-card">
+            <b>Shared position #6 exited</b>
+            <span>The hook withdrew it inside a swap. Its tokens wait for the owner.</span>
+          </div>
+          <p className="hx-sub">The watcher reads Chainlink, ranges, steps and claims. A price drop counts only on Chainlink’s price.</p>
+        </div>
+        <div className={`hx-wire ${step >= 1 ? "on" : ""}`}><i /></div>
+        <div className={`hx-col hx-ledger ${step >= 1 ? "on" : ""}`}>
+          <p className="hx-k">Hedera Consensus Service · topic 0.0.11750247</p>
+          <div className="hx-msg">
+            <div className="hx-seq">#1</div>
+            <div>
+              <code>{`{"kind":"claim_waiting","position":"6",`}<br />{` "title":"Tokens waiting to be claimed"}`}</code>
+              <span>consensus 05 Dec 2026, 19:10:22 UTC</span>
+            </div>
+          </div>
+          <div className="hx-msg ghost">
+            <div className="hx-seq">#2</div>
+            <div>
+              <code>next alert…</code>
+            </div>
+          </div>
+          <p className="hx-sub">Ordered and timestamped by consensus. Nobody can edit or delete it, not even us.</p>
+        </div>
+        <div className={`hx-wire ${step >= 2 ? "on" : ""}`}><i /></div>
+        <div className={`hx-col ${step >= 2 ? "on" : ""}`}>
+          <p className="hx-k">Your agent</p>
+          <div className="hx-chat">
+            <p>Heads up: your shared position #6 exited inside a swap, so your strategy did its job. Its tokens are waiting for you to claim.</p>
+            <span className="hx-link">Claim them in Alucard · alucard-agents.vercel.app</span>
+          </div>
+          <p className="hx-sub">Woken by the stream (gRPC from the mirror node), or by get_alerts on a schedule. No key, no server of ours in between.</p>
+        </div>
+      </div>
+      <div className="hx-facts">
+        {["No app to install: your agent is the inbox", "Any MCP agent: Claude, ChatGPT, Cursor", "Alerts inform; the contracts already acted"].map((t, k) => (
+          <span key={t} className="in" style={d(400 + k * 120)}>
+            {t}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+
 /* ------------------------------------------------------------------ agentic markets: safety for agents */
 
 const AGENT_ATTACKS = [
@@ -812,6 +866,13 @@ export const SLIDES: Slide[] = [
     notes: "And if you want the agent to keep managing it: a playbook. You approve a book of two to eight strategies. The agent may switch between them, after a cooldown you set and up to a daily limit. It can never write a strategy, move a token, or switch while one is acting. The position is in your own vault, and you can override, remove the agent, or close at any time. We tested it live on both testnets with a fresh agent key.",
   },
   {
+    id: "alerts",
+    title: "Alerts",
+    C: AlertsSlide,
+    steps: 3,
+    notes: "Alerts. The contracts already run your stops while nobody watches, but you still want to know. A watcher reads Chainlink, your ranges, steps and claims. This is a real one from today: my shared position number 6 exited inside a swap and its tokens are waiting. [click] The alert is published to a Hedera Consensus Service topic: message number 1, ordered and timestamped by consensus, public, and nobody, not even us, can change it. [click] My agent is subscribed to that topic through the mirror node stream, or checks it with get_alerts. It wakes up, tells me in plain words, and gives me the one-line link. No app to install: the agent is the inbox.",
+  },
+  {
     id: "agent-safety",
     title: "Safe for agents",
     C: AgentSafety,
@@ -827,7 +888,7 @@ export const SLIDES: Slide[] = [
     id: "proof",
     title: "Built",
     C: Proof,
-    notes: "All of it is live on Ethereum Sepolia and Unichain Sepolia. 277 contract tests, attacks included; 11 MCP tools, none of which can sign; and the builder and the contract agree on all 48,181 strategy shapes. The agent flow was tested end to end on both testnets with real transactions.",
+    notes: "All of it is live on Ethereum Sepolia and Unichain Sepolia. 277 contract tests, attacks included; 12 MCP tools, none of which can sign; and the builder and the contract agree on all 48,181 strategy shapes. The agent flow was tested end to end on both testnets with real transactions.",
   },
   {
     id: "next",

@@ -1,7 +1,7 @@
 # Testnet deployments
 
 Alucard is deployed on **Ethereum Sepolia** (chain id 11155111) and **Unichain Sepolia** (chain id 1301), with the same
-contracts, its own test tokens and pools on each. The JSON files next to this README (`<chain>-core.json`, `-tokens.json`,
+contracts, its own test tokens and pools on each, and **Hedera testnet** for the public alerts topic ([`0.0.11750247`](https://hashscan.io/testnet/topic/0.0.11750247), [`deployments/hedera.json`](hedera.json)). The JSON files next to this README (`<chain>-core.json`, `-tokens.json`,
 `-pools.json`, `-faucet.json`, and `-agents.json` for the contracts added at ETHGlobal Agentic Markets) are written by
 the deploy scripts and read by the frontend (`frontend/scripts/sync.mjs`).
 The app switches between them from the network menu in the header, and follows the wallet's network.

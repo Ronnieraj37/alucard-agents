@@ -15,7 +15,7 @@ check("the server gives instructions", /check_strategy/.test(client.getInstructi
 
 const { tools } = await client.listTools();
 const names = tools.map((t) => t.name).sort();
-check("eleven tools", JSON.stringify(names) === JSON.stringify(["check_strategy", "get_playbook", "get_strategy_format", "list_pools", "prepare_migrate_position", "prepare_open_position", "prepare_playbook", "prepare_playbook_switch", "replay_strategy", "run_research", "verify_research_report"]), names);
+check("twelve tools", JSON.stringify(names) === JSON.stringify(["check_strategy", "get_alerts", "get_playbook", "get_strategy_format", "list_pools", "prepare_migrate_position", "prepare_open_position", "prepare_playbook", "prepare_playbook_switch", "replay_strategy", "run_research", "verify_research_report"]), names);
 check("every tool says it only reads", tools.every((t) => t.annotations?.readOnlyHint === true), tools.map((t) => t.annotations));
 
 const call = async (name, args) => {
@@ -68,6 +68,11 @@ r = await call("get_playbook", { vault: "0x00000000000000000000000000000000000b0
 check("reading an address that is not a vault is a clear refusal", r.isError && r.j.errors[0].path !== undefined, r.j);
 r = await call("prepare_playbook_switch", { vault: "0x00000000000000000000000000000000000b0b17", to: 1 });
 check("switching a vault that does not exist is a clear refusal", r.isError, r.j);
+
+r = await call("get_alerts", { owner: "0x00000000000000000000000000000000000a9e17" });
+check("get_alerts for a random owner returns an empty list", !r.isError && Array.isArray(r.j.alerts) && r.j.alerts.length === 0, r.j);
+r = await call("get_alerts", { owner: "not-an-address" });
+check("get_alerts with a bad owner is a field error", r.isError && r.j.errors[0].path === "owner", r.j);
 
 await client.close();
 console.log(failed ? `${failed} failed` : "all passed");

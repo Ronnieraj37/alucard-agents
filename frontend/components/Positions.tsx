@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { type Abi } from "viem";
 import { useAccount } from "wagmi";
+import Alerts from "@/components/Alerts";
 import Playbooks from "@/components/Playbooks";
 import { Empty, PoolIcons, TxLine } from "@/components/ui";
 import { conditionalOrdersAbi, ruleHookAbi, sharedPositionsAbi } from "@/lib/generated/abis";
@@ -121,6 +122,7 @@ export default function Positions() {
         ) : null,
       )}
       <Playbooks owner={owner as `0x${string}` | undefined} readOnly={!!viewAs} />
+      <Alerts owner={owner as `0x${string}` | undefined} />
       {owner && q.data && pq.isLoading && <p className="text-[12.5px] text-[var(--muted)]">Looking for positions without a strategy…</p>}
       {owner && pq.isError && <p className="text-[12.5px] text-[var(--muted)]">Positions without a strategy could not be listed right now (the network is busy).</p>}
     </div>

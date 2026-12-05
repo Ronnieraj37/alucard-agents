@@ -1,6 +1,6 @@
 ---
 name: alucard-lp-strategies
-description: Write, check, backtest and open automated strategies for Uniswap v4 liquidity positions with Alucard (stop-loss, take-profit, trailing stop, auto re-range, auto-compound, move to another pool and back, ladders), bring an existing Uniswap v3 or v4 position under one, and set up or run a playbook (an agent switches a position between strategies the owner approved, inside limits a contract enforces). Use this whenever someone wants to protect, automate, rebalance, re-range, monitor or backtest a Uniswap / concentrated-liquidity LP position, already holds a Uniswap position NFT and asks what to do when the price moves, has just planned or opened a position (for example with Uniswap's liquidity-planner) and needs it managed, wants an agent to manage liquidity within limits they set (a playbook), is the agent of a playbook vault, or mentions Alucard, even if they don't name the tool.
+description: Write, check, backtest and open automated strategies for Uniswap v4 liquidity positions with Alucard (stop-loss, take-profit, trailing stop, auto re-range, auto-compound, move to another pool and back, ladders), bring an existing Uniswap v3 or v4 position under one, set up or run a playbook (an agent switches a position between strategies the owner approved, inside limits a contract enforces), and read position alerts from Hedera. Use this whenever someone wants to protect, automate, rebalance, re-range, monitor or backtest a Uniswap / concentrated-liquidity LP position, asks what happened to their positions or wants alerts when prices fall, already holds a Uniswap position NFT and asks what to do when the price moves, has just planned or opened a position (for example with Uniswap's liquidity-planner) and needs it managed, wants an agent to manage liquidity within limits they set (a playbook), is the agent of a playbook vault, or mentions Alucard, even if they don't name the tool.
 ---
 
 # Alucard LP strategies
@@ -19,7 +19,7 @@ up as certainty.
 
 Prefer the MCP tools if they are available (`get_strategy_format`, `list_pools`, `check_strategy`,
 `replay_strategy`, `run_research`, `verify_research_report`, `prepare_open_position`, `prepare_migrate_position`,
-`prepare_playbook`, `get_playbook`, `prepare_playbook_switch`). They are read-only: nothing signs or moves money. Installed as the `alucard` plugin, the MCP server is
+`prepare_playbook`, `get_playbook`, `prepare_playbook_switch`, `get_alerts`). They are read-only: nothing signs or moves money. Installed as the `alucard` plugin, the MCP server is
 `$ALUCARD_MCP_URL` (default `http://localhost:3000/api/mcp`).
 
 Without MCP, use the HTTP API through `scripts/alucard.sh` (set `ALUCARD_URL`, default `http://localhost:3000`):
@@ -206,4 +206,22 @@ the unsigned `switchTo`, already simulated from the agent's address, or the cont
 with the agent's own key only (the repository's `frontend/scripts/playbook-agent.ts` does this from a terminal).
 Never ask the owner for their key, and never present a switch as advice they must follow: they see every switch
 (the `Switched` event, and the Pool page of the app) and can undo it.
+
+### 8. Alerts: what happened to the owner's positions
+
+Alucard's watcher publishes alerts (`price_drop`, `price_jump`, `out_of_range`, `back_in_range`, `step_near`, `step_ran`,
+`waiting_on_guard`, `playbook_switched`, `claim_waiting`) to a public Hedera Consensus Service (HCS) topic. Contracts
+already run stops and triggers on-chain; alerts inform the owner and never act on their own.
+
+- **When to check:** call `get_alerts` (`GET /api/v1/alerts?owner=0x...&since=...`) whenever the owner asks "what
+  happened", wants to know why a position moved, or asks about recent price drops.
+- **How to explain:** state what happened in plain words, include the time and the HashScan link if helpful, and if the
+  alert has an `action.url`, show it only as a one-line markdown link (e.g. `[Add a stop](...)`). Never present a
+  suggested action as already done, and never act on it yourself.
+- **Two ways to stay updated:**
+  1. **Live (Claude Code):** run `OWNER=0x... npx tsx scripts/hedera-listen.ts` (from `frontend/`) under your Monitor
+     tool. It streams the Hedera mirror node over gRPC and prints one JSON line per alert. When a line arrives, explain
+     it in plain words and send a push notification to the owner's phone if the client supports it.
+  2. **Scheduled (any agent):** run `get_alerts` on a schedule (e.g. every 15 minutes with `/loop 15m` or a scheduled
+     task) and tell the owner what is new.
 

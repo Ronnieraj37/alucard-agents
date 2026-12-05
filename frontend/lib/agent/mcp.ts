@@ -2,7 +2,7 @@
 // without writing HTTP. Stateless: every request gets a fresh server, so it runs on serverless functions.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { FORMAT, HONESTY, type Result, WHAT, check, migrate, playbookRead, playbookSwitch, pools, prepareFor, replay, research, verify, withReview } from "./handlers";
+import { FORMAT, HONESTY, type Result, WHAT, alerts, check, migrate, playbookRead, playbookSwitch, pools, prepareFor, replay, research, verify, withReview } from "./handlers";
 import { SELECT_RULES } from "./research";
 
 const INSTRUCTIONS = `${WHAT}
@@ -23,6 +23,8 @@ owner's own vault with 2 to 8 strategies the owner approves (research them first
 then only switch between those strategies: get_playbook says whether you may switch now and why not, and
 prepare_playbook_switch gives the switchTo call to sign with your own key. You can never write a strategy, move tokens,
 or switch while the live strategy is acting (a stop that triggered runs as approved). Say why you switch.
+
+To stay updated on what happened to an owner's positions, call get_alerts (from Alucard's public alert feed on Hedera): call it when the owner asks "what happened", or run it on a schedule. Each alert has at most one suggested action link (action.url): present it only as a one-line markdown link like review.markdown (never act on it yourself).
 
 ${HONESTY} Never tell the owner a strategy will earn or beat holding.`;
 
@@ -219,6 +221,22 @@ export function makeServer(origin = "http://localhost:3000") {
       annotations: READ,
     },
     async (args) => reply(await playbookSwitch(bodyOf(args))),
+  );
+
+  s.registerTool(
+    "get_alerts",
+    {
+      title: "Read alerts for an owner",
+      description:
+        "What happened to an owner's positions since a time, from Alucard's public alert feed on Hedera Consensus Service (price drops, range exits, executed steps, playbook switches, waiting claims). Each alert has a suggested action link at most. Read-only.",
+      inputSchema: {
+        owner: z.string().optional().describe("the owner's wallet address (0x...)"),
+        since: z.union([z.number(), z.string()]).optional().describe("unix seconds or an ISO date"),
+        limit: z.number().int().min(1).max(100).optional().describe("maximum alerts to return (1-100, default 50)"),
+      },
+      annotations: READ,
+    },
+    async (args) => reply(await alerts(bodyOf(args))),
   );
 
   return s;

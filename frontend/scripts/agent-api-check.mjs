@@ -22,7 +22,7 @@ const idx = await (await fetch(BASE)).json();
 const endpointPaths = (idx.endpoints ?? []).map((e) => e.path);
 check(
   "index lists every endpoint, the playbook ones included",
-  idx.ok && ["/api/v1/pools", "/api/v1/strategies/check", "/api/v1/strategies/replay", "/api/v1/research", "/api/v1/positions/prepare", "/api/v1/positions/migrate", "/api/v1/playbooks/prepare", "/api/v1/playbooks/switch"].every((p) => endpointPaths.some((q) => q.startsWith(p))),
+  idx.ok && ["/api/v1/pools", "/api/v1/strategies/check", "/api/v1/strategies/replay", "/api/v1/research", "/api/v1/positions/prepare", "/api/v1/positions/migrate", "/api/v1/playbooks/prepare", "/api/v1/playbooks/switch", "/api/v1/alerts"].every((p) => endpointPaths.some((q) => q.startsWith(p))),
   endpointPaths,
 );
 
@@ -102,6 +102,13 @@ v = await post("/research/verify", { report: edited, signature: r.j.signature })
 check("an edited report does not", v.j.ok && v.j.valid === false, v.j);
 r = await post("/research", { pool: 1, candidates: cands, history: "chainlink" });
 check("research refuses the Chainlink path (it has no held-out part)", r.status === 400 && r.j.errors[0].path === "history", r.j);
+
+const alertsRes = await fetch(`${BASE}/alerts?owner=${OWNER}`);
+const alertsJson = await alertsRes.json();
+check("alerts endpoint returns a list for an owner", alertsRes.status === 200 && alertsJson.ok && Array.isArray(alertsJson.alerts), alertsJson);
+const badAlertsRes = await fetch(`${BASE}/alerts?owner=not-an-address`);
+const badAlertsJson = await badAlertsRes.json();
+check("alerts endpoint refuses a bad owner with field path", badAlertsRes.status === 400 && badAlertsJson.errors?.[0]?.path === "owner", badAlertsJson);
 
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

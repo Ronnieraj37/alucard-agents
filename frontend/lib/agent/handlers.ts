@@ -24,6 +24,7 @@ import {
   ticksFor,
 } from "./core";
 import { SELECT_RULES, type SelectRule, readCandidates, runResearch, verifyReport } from "./research";
+import { readAlerts } from "../hedera";
 import { encodeReview, reviewJson } from "../review";
 import { putReview } from "./reviewStore";
 import { type IntentKind, encodeIntent } from "../intent";
@@ -143,6 +144,7 @@ export function index(): Result {
       { method: "GET", path: "/api/v1/playbooks/{vault}", does: "a playbook vault: its book in words, the live strategy, whether the agent may switch now and why not, the position and payouts waiting for the owner" },
       { method: "POST", path: "/api/v1/playbooks/switch", body: "{vault, to}", does: "the agent's own unsigned switchTo(to), checked and simulated from the agent's address; the agent signs it with its key" },
       { method: "POST", path: "/api/v1/positions/migrate", body: "{position: {version: v3|v4, tokenId}, strategy, pool?, range?, settings?, owner?}", does: "an existing Uniswap position under a strategy: unsigned calls that close it on Uniswap's position manager and reopen the same tokens in an Alucard pool with the strategy" },
+      { method: "GET", path: "/api/v1/alerts", does: "recent alerts for an owner from Alucard's public Hedera Consensus Service topic (?owner=0x...&since=&limit=50)" },
     ],
     mcp: "the same operations as MCP tools: POST /api/mcp (Streamable HTTP)",
     errors: "every refusal is {ok:false, errors:[{path, message}]}; path names the field to fix",
@@ -476,4 +478,45 @@ export async function research(x: In): Promise<Result> {
 export function verify(x: In): Result {
   const v = verifyReport(x.report, x.signature);
   return v.note ? refusal([{ path: "", message: v.note }]) : okBody(v);
+}
+
+// ---------------------------------------------------------------- alerts (Hedera HCS)
+
+/** Recent alerts for an owner from Alucard's public Hedera Consensus Service topic. */
+export async function alerts(x: In): Promise<Result> {
+  const problems: Problem[] = [];
+  unknownFields(x, ["owner", "since", "limit"], problems);
+  let owner: string | undefined;
+  if (x.owner !== undefined) {
+    if (typeof x.owner !== "string" || !isAddress(x.owner, { strict: false })) {
+      problems.push({ path: "owner", message: "0x and 40 hex digits" });
+    } else {
+      owner = getAddress(x.owner);
+    }
+  }
+  let since: number | undefined;
+  if (x.since !== undefined) {
+    if (typeof x.since === "number" && Number.isFinite(x.since) && x.since >= 0) {
+      since = Math.floor(x.since);
+    } else if (typeof x.since === "string" && !Number.isNaN(Date.parse(x.since))) {
+      since = Math.floor(Date.parse(x.since) / 1000);
+    } else {
+      problems.push({ path: "since", message: "unix seconds (>= 0) or an ISO date like 2026-12-06T00:00:00Z" });
+    }
+  }
+  let limit = 50;
+  if (x.limit !== undefined) {
+    if (typeof x.limit !== "number" || !Number.isInteger(x.limit) || x.limit < 1 || x.limit > 100) {
+      problems.push({ path: "limit", message: "a whole number from 1 to 100" });
+    } else {
+      limit = x.limit;
+    }
+  }
+  if (problems.length) return refusal(problems);
+  try {
+    const out = await readAlerts({ owner, since, limit });
+    return okBody(out);
+  } catch (e) {
+    return refusal([{ path: "", message: `could not read Hedera alerts: ${(e as Error).message.split("\n")[0]}` }], 503);
+  }
 }
