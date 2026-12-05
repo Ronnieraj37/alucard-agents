@@ -6,6 +6,8 @@ import { useCount } from "./useTimeline";
 
 /* ------------------------------------------------------------------ helpers */
 
+const TESTS = 277; // forge test, at submission
+
 const d = (ms: number): CSSProperties => ({ ["--d" as string]: `${ms}ms` });
 
 function Head({ eyebrow, title, width = 1700 }: { eyebrow: string; title: ReactNode; width?: number }) {
@@ -51,15 +53,15 @@ function Cover() {
   return (
     <div className="cv">
       <div className="cv-text">
-        <p className="s-eyebrow in">Uniswap Hook Incubator · Active management</p>
+        <p className="s-eyebrow in">ETHGlobal Agentic Markets · Continuity track</p>
         <h1 className="cv-title in" style={d(120)}>
           Alu<em>card</em>
         </h1>
         <p className="s-lead in" style={{ ...d(260), maxWidth: 800 }}>
-          Your Uniswap position, with your own rules. It runs on-chain while you’re away.
+          Your Uniswap position, with your own rules. Now an AI agent can research and run it for you, without ever holding your money.
         </p>
         <div className="cv-tags in" style={d(420)}>
-          {["Uniswap v4 hook", "Any pool, Chainlink-checked", "Live on Sepolia and Unichain"].map((t) => (
+          {["Uniswap v4 hook", "Agents propose · you sign · contracts enforce", "Live on Sepolia and Unichain"].map((t) => (
             <span key={t}>{t}</span>
           ))}
         </div>
@@ -406,18 +408,216 @@ function Backtest({ step }: { step: number }) {
   );
 }
 
+
+/* ------------------------------------------------------------------ agentic markets: where it comes from */
+
+const UHI = ["A v4 hook that runs exits inside swaps", "Your own strategy: conditions, steps, moves to another pool and back", "Chainlink-checked: no step sells into a pushed price", "Any keeper runs the longer strategies, for the fee you set", "A backtest on every real mainnet swap"];
+const NOW = ["An MCP server and a skill: any agent can use Alucard", "Research runs: pick on old history, score on unseen history", "Playbooks: an agent switches between strategies you approved", "Bring a Uniswap v3 or v4 position you already hold", "One link: open the suggestion in the app, then sign"];
+
+function Origin() {
+  return (
+    <>
+      <Head eyebrow="Continuity" title={<>Built at UHI11. <em>Extended for agents.</em></>} />
+      <div className="og">
+        <div className="og-col in" style={d(250)}>
+          <p className="og-when">Uniswap Hook Incubator 11 · from 19 Nov 2026</p>
+          <h3>Alucard, for people</h3>
+          <ul>
+            {UHI.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+          <p className="og-foot">Live on Sepolia and Unichain Sepolia · 244 contract tests</p>
+        </div>
+        <div className="og-arrow in" style={d(500)}>→</div>
+        <div className="og-col now in" style={d(650)}>
+          <p className="og-when">ETHGlobal Agentic Markets · 3–6 Dec 2026</p>
+          <h3>Alucard, for agents</h3>
+          <ul>
+            {NOW.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+          <p className="og-foot">The hookathon code is unchanged; everything new is on top of it</p>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ agentic markets: the question */
+
+const TRUST = [
+  { tag: "Give it your key", when: "One injected prompt", then: "and the agent signs away your position. Nothing stops it." },
+  { tag: "Give it a vault", when: "Someone else’s contract", then: "holds your money, and runs their strategy, not yours." },
+  { tag: "Alucard", when: "The agent proposes", then: "You read it, replay it and sign it. The contracts enforce every limit." },
+];
+
+function AgentQuestion() {
+  return (
+    <>
+      <Head eyebrow="The agent question" title={<>Should an agent <em>hold your liquidity?</em></>} />
+      <div className="us-grid">
+        {TRUST.map((u, k) => (
+          <div key={u.tag} className={`us-card in ${k === 2 ? "us-ours" : ""}`} style={d(260 + k * 160)}>
+            <p className="us-tag">{u.tag}</p>
+            <p className="us-when">{u.when}</p>
+            <p className="us-then">{u.then}</p>
+          </div>
+        ))}
+      </div>
+      <p className="s-lead in" style={{ ...d(900), marginTop: 56 }}>
+        Agents do the work: research, propose, watch, switch. They never hold the money.
+      </p>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ agentic markets: from a chat to a signed position */
+
+const FLOW = [
+  ["Research", "check_strategy, replay_strategy over many windows, run_research: chosen on Apr–Jul, scored on Aug–Oct, in a signed report"],
+  ["One link", "The suggestion only: pool, strategy, range, amount. No wallet, no calldata, a checksum"],
+  ["The app", "The strategy in words, its replay on real swaps, the deposit, what an exit costs. Change the amount"],
+  ["You sign", "Connect your wallet; the app builds the calls for it and decodes each one before you sign"],
+];
+
+function Flow({ step }: { step: number }) {
+  return (
+    <>
+      <Head eyebrow="How it works" title={<>From a chat <em>to a signed position.</em></>} />
+      <div className="ag">
+        <div className="ag-chat in" style={d(200)}>
+          <p className="ag-me">Protect my ETH/USDC position if ETH drops. 500 USDC.</p>
+          <p className="ag-ai">
+            I replayed three strategies on real swaps. Chosen on April–July and scored on August–October, the stop that converts to USDC held up best; it would have
+            lost to holding in a rally. Your call:
+            <span className="ag-link">Open this strategy in Alucard and sign · alucard-agents.vercel.app</span>
+          </p>
+          <p className="ag-note">Illustrative chat. The link is exactly what the tools return.</p>
+        </div>
+        <div className="ag-steps">
+          {FLOW.map(([h, t], k) => (
+            <div key={h} className={`ag-step ${k <= step ? "on" : ""}`}>
+              <span className="bt-n">{k + 1}</span>
+              <span>
+                <b>{h}</b>
+                <em>{t}</em>
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ agentic markets: playbooks */
+
+function Playbook() {
+  const rows: [string, string][] = [
+    ["Switch between 2 to 8 strategies you approved", "Write a strategy, or change one"],
+    ["After a cooldown you set (10 minutes or more)", "Move, send or withdraw a token"],
+    ["At most as many times a day as you allow", "Switch while the live strategy is acting"],
+    ["Read why it may not switch now", "Act at all once you remove it"],
+  ];
+  return (
+    <>
+      <Head eyebrow="Playbooks" title={<>Let an agent run it, <em>inside a book you wrote.</em></>} />
+      <div className="ls">
+        <div className="ls-h in" style={d(200)}>
+          <span>The agent can</span>
+          <span>The agent can never</span>
+        </div>
+        {rows.map(([a, b], k) => (
+          <div key={a} className="ls-row in" style={d(320 + k * 120)}>
+            <span className="ls-us">{a}</span>
+            <span className="ls-them">{b}</span>
+          </div>
+        ))}
+      </div>
+      <p className="s-lead in" style={{ ...d(900), marginTop: 44 }}>
+        The position sits in <b>your own vault</b>. You switch at once, remove the agent, or close and take everything out, any time.
+      </p>
+      <p className="s-small in" style={{ ...d(1050), marginTop: 18 }}>
+        PlaybookVault: a 45-byte clone per owner. Tested end to end on both testnets: a fresh agent key waited out the cooldown and switched; the owner took over and closed.
+      </p>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ agentic markets: safety for agents */
+
+const AGENT_ATTACKS = [
+  ["An injected prompt rewrites the plan", "The agent never signs. Every call is decoded on the page; anything that pays someone else, approves a stranger or calls an unknown contract is refused"],
+  ["A link changed in passing", "It ends in a checksum: refused, never read as a different strategy. It never carries a wallet"],
+  ["A tampered screen, as at Bybit in 2025", "The page explains calls from their own data, not from the agent’s words; your wallet simulates them too"],
+  ["A stolen agent key", "It can only switch inside your book, after the cooldown, within the daily limit. You remove it"],
+  ["Fitting the past", "Research picks on training history and reports only the held-out score, every candidate listed"],
+];
+
+function AgentSafety() {
+  return (
+    <>
+      <Head eyebrow="Safe for agents" title={<>Where agents go wrong, <em>and what stops it.</em></>} />
+      <div className="ls">
+        <div className="ls-h in" style={d(200)}>
+          <span>The attack</span>
+          <span>What stops it</span>
+        </div>
+        {AGENT_ATTACKS.map(([a, b], k) => (
+          <div key={a} className="ls-row in" style={d(320 + k * 120)}>
+            <span className="ls-them">{a}</span>
+            <span className="ls-us">{b}</span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ agentic markets: why it is good for Uniswap */
+
+const FOR_UNI = [
+  { tag: "Liquidity that keeps working", then: "Exits, re-ranges and moves run by rule, not when someone happens to look. Less liquidity asleep out of range." },
+  { tag: "Hooks doing real work", then: "Exits run inside ordinary swaps, by group: one withdrawal for 1 or 500 LPs. The swapper gets the gas back." },
+  { tag: "Any v4 pool", then: "Listed tokens, with or without our hook: keepers run the strategies the hook doesn’t." },
+  { tag: "Positions come in, not out", then: "A Uniswap v3 or v4 position people already hold moves under a strategy, back into v4." },
+  { tag: "Every agent speaks Uniswap", then: "One MCP server: Claude, ChatGPT, Cursor can research and manage v4 liquidity, safely." },
+  { tag: "Next to Uniswap’s own AI tools", then: "Same plugin layout as uniswap-ai. It picks up where the liquidity planner stops: after the position opens." },
+];
+
+function ForUniswap() {
+  return (
+    <>
+      <Head eyebrow="Why this is good for Uniswap" title={<>More liquidity, <em>managed better.</em></>} />
+      <div className="fu">
+        {FOR_UNI.map((u, k) => (
+          <div key={u.tag} className="fu-card in" style={d(250 + k * 110)}>
+            <p className="us-tag">{u.tag}</p>
+            <p>{u.then}</p>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 /* ------------------------------------------------------------------ 11 · built */
 
 function Proof() {
   const nums: [number, string, string][] = [
+    [TESTS, "", "contract tests, attacks included"],
+    [11, "", "MCP tools, all read-only: none signs or holds money"],
     [48181, "", "strategy shapes: the builder and the contract agree on every one"],
-    [0.1, "%", "the replay ends within this of the contract’s money"],
-    [244, "", "contract tests, attacks included"],
   ];
   return (
     <>
       <Head eyebrow="Built" title={<>Live on Sepolia <em>and Unichain.</em></>} />
-      <div className="tri">
+      <p className="s-lead in" style={{ ...d(150), marginTop: 24 }}>
+        Agents end to end on both testnets: open, refuse, wait out the cooldown, switch with the agent’s own key, take over, close.
+      </p>
+      <div className="tri" style={{ marginTop: 80 }}>
         {nums.map(([n, sfx, t], k) => (
           <div key={t} className="in" style={d(300 + k * 160)}>
             <p className={`num tri-n ${k === 0 ? "glow" : ""}`}>
@@ -434,7 +634,7 @@ function Proof() {
 /* ------------------------------------------------------------------ 12 · next */
 
 function Next() {
-  const items = ["An audit, then mainnet", "Bring the positions you already hold", "A gallery of strategies, ranked by their replays"];
+  const items = ["An audit, then mainnet", "Signed switches: the agent signs why, with its evidence", "Notice with veto: switches wait an hour you can say no in", "A gallery of strategies, ranked by held-out research"];
   return (
     <>
       <Head eyebrow="What’s next" title={<>From testnet <em>to every LP.</em></>} />
@@ -461,9 +661,9 @@ function Close() {
           Set your strategy. <em>Then put it down.</em>
         </h1>
         <div className="cl-links in" style={d(360)}>
-          <p className="cl-url">alucard.finance</p>
-          <p>Live on Ethereum Sepolia and Unichain Sepolia</p>
-          <p>github.com/Ronnieraj37/alucard</p>
+          <p className="cl-url">alucard-agents.vercel.app</p>
+          <p>MCP server: alucard-agents.vercel.app/api/mcp · Live on Ethereum Sepolia and Unichain Sepolia</p>
+          <p>github.com/Ronnieraj37/alucard-agents · first built at UHI11, extended for agents here</p>
         </div>
         <p className="s-lead in" style={d(520)}>
           Thank you.
@@ -513,7 +713,7 @@ function Attacks() {
 function Landscape() {
   const rows = [
     ["What you can set", "Presets (Revert, Krystal); price and time exits (KyberSwap)", "Your own strategy: conditions, steps, moves to another pool and back, your own condition contract"],
-    ["Positions you already hold", "Yes", "Not yet: create it through Alucard"],
+    ["Positions you already hold", "Yes", "Yes: bring a Uniswap v3 or v4 position under a strategy"],
     ["Where it runs", "The platform’s own vaults or pools", "Any Uniswap v4 pool of listed tokens, with or without our hook"],
     ["What it trusts", "Often the pool price, or the operator", "A pool’s price only near Chainlink; no step sells into a push"],
     ["Who runs it", "Usually the platform’s own bot", "Any keeper, paid the fee you set"],
@@ -558,84 +758,88 @@ export const SLIDES: Slide[] = [
     id: "cover",
     title: "Alucard",
     C: Cover,
-    notes: "Hi, I’m Roshan. This is Alucard: your Uniswap position, with your own rules, running on-chain while you’re away.",
+    notes: "Hi, I’m Roshan. This is Alucard: your Uniswap position, with your own rules. I built it at the Uniswap Hook Incubator, and this week I extended it so an AI agent can research and run it for you, without ever holding your money.",
+  },
+  {
+    id: "origin",
+    title: "Built at UHI11, extended for agents",
+    C: Origin,
+    notes: "Continuity: Alucard started at UHI11, the Uniswap Hook Incubator. There I built the hook, the strategy builder, the Chainlink guard, keepers and the backtest; that code is under review there and stays unchanged. At Agentic Markets I built on top of it for agents: an MCP server and skill, research runs, playbooks, bringing existing Uniswap positions, and a link the owner opens to sign.",
   },
   {
     id: "problem",
     title: "The problem",
     C: Problem,
     steps: 2,
-    notes: "In the first half of 2026, about 30% of concentrated liquidity sat out of range, earning nothing. Out of range you earn no fees, the pool has turned your whole position into the token that fell, and someone has to watch. [click] Why is it so common? Because on Uniswap a position has two buttons: add and remove. There is nothing to set and nothing to trigger. If you aren’t watching, nothing happens.",
+    notes: "First, the problem Alucard solves. In the first half of 2026, about 30% of concentrated liquidity sat out of range, earning nothing. Out of range you earn no fees, the pool has turned your position into the token that fell, and someone has to watch. [click] Why? On Uniswap a position has two buttons: add and remove. Nothing to set, nothing to trigger.",
   },
   {
     id: "idea",
     title: "The idea",
     C: Idea,
-    notes: "So I wanted to tell my position what to do. If the price falls out of my range, park it in a stablecoin pool and bring it back when the price recovers. If fees earn less than 10% a year, take my liquidity out. Or my own condition.",
-  },
-  {
-    id: "compare",
-    title: "How it compares",
-    C: Why,
-    notes: "I looked for a way to do this. Revert and Krystal give presets: exit, re-range, compound. KyberSwap’s Smart Exit only exits, on price and time. Vaults run someone else’s strategy. We found none that moves into another pool and comes back by your own rule, takes your own condition contract, or replays the whole strategy first. Exits inside swaps are not only ours: Revert’s v4 hook exits single positions there; ours withdraws a whole group at once. They are audited and on mainnet; we are not yet.",
+    notes: "So Alucard lets you tell your position what to do: if this happens, do that. Park it in a stablecoin pool when the price falls out of range and bring it back; leave when fees dry up; or your own condition contract.",
   },
   {
     id: "hook",
     title: "How the hook works",
     C: HookFilm,
-    notes: "(The film plays by itself, 42 seconds. R replays, P pauses.) Here is our hook. One person places a limit order at 1,650. 500 LPs want out below 1,600; they share one position. The hook, our contract on the pool, remembers both levels. Then someone makes an ordinary swap, and the price falls through both. Before that swap ends, Uniswap calls our hook: it fills the limit order, checks Chainlink, and withdraws the whole group in one go, so it costs the same for one LP or 500. The trader gets most of the gas back. And that’s the system: exits run inside swaps, longer strategies run through keepers, Chainlink guards both.",
-  },
-  {
-    id: "when",
-    title: "When",
-    C: When,
-    steps: 4,
-    notes: "So: when. The simplest trigger is this pool’s price, or leaving my range. [click] But it doesn’t have to be our pool: point it at the price in another pool, or at Chainlink. [click] Then time, fees earned, the fee rate, a turn from the high. [click] And if none of those is enough…",
-  },
-  {
-    id: "own",
-    title: "Your own condition",
-    C: Cards,
-    notes: "…write your own. Implement one function that answers yes or no, and paste the contract’s address. It can read any external factor: a depeg, volatility, a vote. Unlimited possibilities, and it only decides when; it can’t touch the money.",
-  },
-  {
-    id: "build",
-    title: "Build it",
-    C: Build,
-    steps: 3,
-    notes: "Building one takes a minute. Take a WETH/USDC position as an example. [click] If WETH falls out of the range, move into USDT/USDC, and come back when it’s back. [click] If it rises, take 25% profit, up to four times. That’s the whole strategy. A step can also wait until its condition has lasted, so a wick doesn’t fire it. You can also just say it to the assistant.",
-  },
-  {
-    id: "position",
-    title: "Your position",
-    C: Position,
-    steps: 4,
-    notes: "And you always know what it’s doing. In range, earning. [click] The price falls out: the side is ready, any keeper runs it. [click] Now the money is in USDT/USDC, earning there, and you can see how far WETH is from coming back. [click] WETH recovers: back in the same range, ready for next time.",
+    notes: "(The film plays by itself, 42 seconds. R replays, P pauses.) This is the hook from UHI11. LPs with the same exit share one position. When an ordinary swap crosses their level, Uniswap calls our hook before the swap ends: it checks Chainlink and withdraws the whole group in one go, so it costs the same for one LP or 500. The trader gets the gas back. Longer strategies run through keepers; Chainlink guards both.",
   },
   {
     id: "backtest",
     title: "The backtest",
     C: Backtest,
     steps: 3,
-    notes: "So how do you know a strategy is any good? [click] We built a backtesting engine: every real mainnet swap, your rules exactly as the contract runs them, within 0.1% of the contract’s money, with fees, keeper fees and slippage. [click] Honest result for the move template: across 22 monthly windows a step ran in 9, and won 7 of them, all in the May–June fall. It lost two in choppy June, and over the full 180 days it trailed. It does what you tell it; the replay shows you when that helps.",
+    notes: "And before any money moves, you replay the strategy. [click] Every real mainnet swap, your rules exactly as the contract runs them, within 0.1% of the contract’s money. [click] Honest result: the move template won 7 of the 9 windows where it ran, all in the May–June fall, and trailed over the full 180 days. It does what you tell it; the replay shows when that helps. That replay is what the agents use now.",
+  },
+  {
+    id: "agents",
+    title: "The agent question",
+    C: AgentQuestion,
+    notes: "Now the agent part. Agents are good at exactly this work: watching, researching, adjusting. But today you either give an agent your key, and one injected prompt can sign your position away, or you put your money in someone else’s vault and run their strategy. Alucard takes a third way: the agent proposes, you sign, and the contracts enforce every limit.",
+  },
+  {
+    id: "flow",
+    title: "From a chat to a signed position",
+    C: Flow,
+    steps: 4,
+    notes: "Here’s what it looks like. You ask your agent, in Claude or ChatGPT or Cursor. It researches with our tools: checks the strategy, replays it over many windows of real swaps, and runs research that picks on April to July and scores only on August to October, so it can’t just fit the past. [click] It gives you one link: only the suggestion, no wallet, no calldata, with a checksum. [click] You open it in the app: the strategy in words, its replay, the deposit, what an exit would cost. You can change the amount. [click] You connect your wallet; the app builds the calls for it, decodes each one, and you sign.",
+  },
+  {
+    id: "playbook",
+    title: "Playbooks",
+    C: Playbook,
+    notes: "And if you want the agent to keep managing it: a playbook. You approve a book of two to eight strategies. The agent may switch between them, after a cooldown you set and up to a daily limit. It can never write a strategy, move a token, or switch while one is acting. The position is in your own vault, and you can override, remove the agent, or close at any time. We tested it live on both testnets with a fresh agent key.",
+  },
+  {
+    id: "agent-safety",
+    title: "Safe for agents",
+    C: AgentSafety,
+    notes: "We looked at how signing has gone wrong before. A prompt injection can’t make the agent sign: it never does, and the page refuses calls that aren’t Alucard’s. A link changed in passing is refused by its checksum. Bybit’s signers trusted a screen that showed them the wrong thing; our page reads every call from its own data, and your wallet simulates it too. A stolen agent key can only switch inside your book. And research reports the held-out score, so agents can’t sell you an overfit backtest.",
+  },
+  {
+    id: "uniswap",
+    title: "Why this is good for Uniswap",
+    C: ForUniswap,
+    notes: "Why this matters for Uniswap. Liquidity keeps working instead of sleeping out of range. Hooks do real work inside ordinary swaps. It runs on any v4 pool of listed tokens. Positions people already hold on v3 and v4 come back into v4 under a strategy. And any agent can now manage Uniswap liquidity safely through one MCP server, in the same plugin layout as Uniswap’s own uniswap-ai, picking up where its liquidity planner stops.",
   },
   {
     id: "proof",
     title: "Built",
     C: Proof,
-    notes: "It’s live on Ethereum Sepolia and Unichain Sepolia. The builder and the contract agree on every one of 48,181 strategy shapes, the replay matches the contract within 0.1%, and there are 244 contract tests, attacks included.",
+    notes: "All of it is live on Ethereum Sepolia and Unichain Sepolia. 277 contract tests, attacks included; 11 MCP tools, none of which can sign; and the builder and the contract agree on all 48,181 strategy shapes. The agent flow was tested end to end on both testnets with real transactions.",
   },
   {
     id: "next",
     title: "What’s next",
     C: Next,
-    notes: "Next: an audit and mainnet; bringing positions people already hold; and a gallery where strategies are ranked by how they replay.",
+    notes: "Next: an audit and mainnet. For agents: switches signed with the agent’s reasons and evidence, a notice period the owner can veto, and a gallery of strategies ranked by held-out research, not by their best backtest.",
   },
   {
     id: "close",
     title: "Thank you",
     C: Close,
-    notes: "That’s Alucard: set your strategy once, then put it down. It’s live at alucard.finance on Sepolia and Unichain Sepolia, the code is public, and I’m happy to show the app or the backtest live. Thank you.",
+    notes: "That’s Alucard. First built at UHI11 for people, now for agents too: they research and propose, you sign, the contracts enforce. The app, the MCP server and the code are public. Thank you.",
   },
   {
     id: "attacks",
@@ -650,5 +854,43 @@ export const SLIDES: Slide[] = [
     title: "What exists today",
     C: Landscape,
     notes: "For questions on alternatives: today’s tools give a short menu inside their own vaults, run by their own bot, with no replay. Alucard runs your own strategy on any v4 pool of listed tokens, any keeper can run it, and you replay it first.",
+  },
+  {
+    id: "compare",
+    backup: true,
+    title: "How it compares",
+    C: Why,
+    notes: "I looked for a way to do this. Revert and Krystal give presets: exit, re-range, compound. KyberSwap’s Smart Exit only exits, on price and time. Vaults run someone else’s strategy. We found none that moves into another pool and comes back by your own rule, takes your own condition contract, or replays the whole strategy first. Exits inside swaps are not only ours: Revert’s v4 hook exits single positions there; ours withdraws a whole group at once. They are audited and on mainnet; we are not yet.",
+  },
+  {
+    id: "when",
+    backup: true,
+    title: "When",
+    C: When,
+    steps: 4,
+    notes: "So: when. The simplest trigger is this pool’s price, or leaving my range. [click] But it doesn’t have to be our pool: point it at the price in another pool, or at Chainlink. [click] Then time, fees earned, the fee rate, a turn from the high. [click] And if none of those is enough…",
+  },
+  {
+    id: "own",
+    backup: true,
+    title: "Your own condition",
+    C: Cards,
+    notes: "…write your own. Implement one function that answers yes or no, and paste the contract’s address. It can read any external factor: a depeg, volatility, a vote. Unlimited possibilities, and it only decides when; it can’t touch the money.",
+  },
+  {
+    id: "build",
+    backup: true,
+    title: "Build it",
+    C: Build,
+    steps: 3,
+    notes: "Building one takes a minute. Take a WETH/USDC position as an example. [click] If WETH falls out of the range, move into USDT/USDC, and come back when it’s back. [click] If it rises, take 25% profit, up to four times. That’s the whole strategy. A step can also wait until its condition has lasted, so a wick doesn’t fire it. You can also just say it to the assistant.",
+  },
+  {
+    id: "position",
+    backup: true,
+    title: "Your position",
+    C: Position,
+    steps: 4,
+    notes: "And you always know what it’s doing. In range, earning. [click] The price falls out: the side is ready, any keeper runs it. [click] Now the money is in USDT/USDC, earning there, and you can see how far WETH is from coming back. [click] WETH recovers: back in the same range, ready for next time.",
   },
 ];

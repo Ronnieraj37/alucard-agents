@@ -7,11 +7,11 @@
 **Your Uniswap v4 position, with your own rules.**<br/>
 Write a strategy once, replay it on real mainnet history, and let any keeper run it on-chain.
 
-**[ETHGlobal Agentic Markets: what is new](#ethglobal-agentic-markets-continuity-track)** · [Live app (pre-event version)](https://www.alucard.finance) · [Docs](https://www.alucard.finance/docs) · [Product tour](#product-tour) · [Deployments](deployments/README.md)
+**[ETHGlobal Agentic Markets: what is new](#ethglobal-agentic-markets-continuity-track)** · [Live app](https://alucard-agents.vercel.app) · [Slides](https://alucard-agents.vercel.app/slides) · MCP server: `https://alucard-agents.vercel.app/api/mcp` · [UHI11 version](https://www.alucard.finance) · [Docs](https://alucard-agents.vercel.app/docs) · [Product tour](#product-tour) · [Deployments](deployments/README.md)
 
 ![Uniswap v4 hook](https://img.shields.io/badge/Uniswap-v4%20hook-f7a8cf?style=flat-square)
 ![Live on Sepolia and Unichain Sepolia](https://img.shields.io/badge/live-Sepolia%20%C2%B7%20Unichain%20Sepolia-9277f5?style=flat-square)
-![244 contract tests](https://img.shields.io/badge/forge%20tests-244%20passing-5ee0a6?style=flat-square)
+![277 contract tests](https://img.shields.io/badge/forge%20tests-277%20passing-5ee0a6?style=flat-square)
 [![Reviewed by AI audit agents](https://img.shields.io/badge/audit-AI%20agents%20only-fbc34a?style=flat-square)](audits/README.md)
 
 <img src="frontend/public/shots/landing.jpg" alt="The Alucard home page" width="100%" />
@@ -375,7 +375,7 @@ be created through Alucard; existing positions can't be adopted yet.
 
 | Check | Result |
 |---|---|
-| `forge test` (fuzz included) | 244 passing |
+| `forge test` (fuzz included) | 277 passing (244 at the end of UHI11; the parity test needs `cd frontend && npm run setup:api`) |
 | Branch coverage of the contracts and libraries (`forge coverage --ir-minimum`) | 79% (lines 96%, functions 97%) |
 | Strategy shapes the editor builds vs what the contract accepts (`test/EditorParity.t.sol`) | 48,181 cases, 0 mismatches |
 | Backtest engine vs contract: when each step fires | 2,000 random orders, same swaps |
