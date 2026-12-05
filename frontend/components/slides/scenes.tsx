@@ -47,6 +47,81 @@ function Orbit({ size = 680 }: { size?: number }) {
   );
 }
 
+
+/* ------------------------------------------------------------------ story: the night it falls */
+
+const FALL = "M0,120 C120,110 200,140 300,128 S460,96 560,118 S700,150 760,170 S860,330 920,420 S1040,520 1120,540";
+
+function Night({ step }: { step: number }) {
+  return (
+    <div className="nt">
+      <p className="nt-clock in" style={d(100)}>3:12 AM</p>
+      <svg className="nt-chart" viewBox="0 0 1120 600" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="ntFill" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stopColor="#ff5d7a" stopOpacity="0.35" />
+            <stop offset="1" stopColor="#ff5d7a" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path className="nt-area" d={`${FALL} L1120,600 L0,600 Z`} fill="url(#ntFill)" />
+        <path className="nt-line" d={FALL} />
+        <circle className="nt-dot" cx="1120" cy="540" r="10" />
+      </svg>
+      <div className="nt-text">
+        <p className="nt-drop in" style={d(1400)}>
+          ETH <b>−9%</b>
+        </p>
+        {step >= 1 && (
+          <p className="nt-line2 in">
+            Your liquidity is still in the pool. <em>You are asleep.</em>
+          </p>
+        )}
+        {step >= 2 && (
+          <p className="nt-q in">
+            Who moves it?
+          </p>
+        )}
+      </div>
+      <p className="nt-note s-small">A scenario, not a forecast</p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ story: while you sleep */
+
+function Drop({ step }: { step: number }) {
+  return (
+    <>
+      <Head eyebrow="While you sleep" title={<>The same night, <em>two LPs.</em></>} />
+      <div className="dr">
+        <div className={`dr-side bad ${step >= 1 ? "on" : ""}`}>
+          <p className="dr-k">Without a strategy</p>
+          <ul>
+            <li>Price leaves the range: <b>no fees</b></li>
+            <li>The pool sells you into the falling token</li>
+            <li>Nothing happens until you wake up</li>
+          </ul>
+          <p className="dr-end">● Out of range, 100% in the token that fell</p>
+        </div>
+        <div className={`dr-side good ${step >= 2 ? "on" : ""}`}>
+          <p className="dr-k">With Alucard</p>
+          <ul>
+            <li>The next ordinary swap crosses your level</li>
+            <li>Uniswap calls our hook, Chainlink confirms the price</li>
+            <li>Your group exits in that same swap, into USDC</li>
+          </ul>
+          <p className="dr-end">✓ Exited by your rule. No bot. Nobody awake.</p>
+        </div>
+      </div>
+      {step >= 2 && (
+        <p className="s-lead in" style={{ ...d(300), marginTop: 40 }}>
+          The rule you set (or your agent proposed and you signed) <b>is the contract.</b> Here is how it runs →
+        </p>
+      )}
+    </>
+  );
+}
+
 /* ------------------------------------------------------------------ 1 · cover */
 
 function Cover() {
@@ -485,7 +560,7 @@ const FLOW = [
 function Flow({ step }: { step: number }) {
   return (
     <>
-      <Head eyebrow="How it works" title={<>From a chat <em>to a signed position.</em></>} />
+      <Head eyebrow="Before bed · ask your agent" title={<>From a chat <em>to a signed position.</em></>} />
       <div className="ag">
         <div className="ag-chat in" style={d(200)}>
           <p className="ag-me">Protect my ETH/USDC position if ETH drops. 500 USDC.</p>
@@ -551,7 +626,7 @@ function Playbook() {
 function AlertsSlide({ step }: { step: number }) {
   return (
     <>
-      <Head eyebrow="Alerts, recorded on Hedera" title={<>Something happens. <em>Your agent tells you.</em></>} />
+      <Head eyebrow="Morning · alerts recorded on Hedera" title={<>Something happens. <em>Your agent tells you.</em></>} />
       <div className="hx">
         <div className={`hx-col ${step >= 0 ? "on" : ""}`}>
           <p className="hx-k">Ethereum Sepolia</p>
@@ -809,10 +884,17 @@ export type Slide = {
 
 export const SLIDES: Slide[] = [
   {
+    id: "night",
+    title: "3:12 AM",
+    C: Night,
+    steps: 3,
+    notes: "(Lights down.) 3:12 in the morning. ETH falls 9 percent. [click] Your liquidity is still sitting in the pool, and you are asleep. [click] So who moves it? Today, nobody.",
+  },
+  {
     id: "cover",
     title: "Alucard",
     C: Cover,
-    notes: "Hi, I’m Roshan. This is Alucard: your Uniswap position, with your own rules. I built it at the Uniswap Hook Incubator, and this week I extended it so an AI agent can research and run it for you, without ever holding your money.",
+    notes: "That is the problem we solve. Hi, I’m Roshan. This is Alucard: your Uniswap position, with your own rules. I built it at the Uniswap Hook Incubator, and this week I extended it so an AI agent can research and run it for you, without ever holding your money.",
   },
   {
     id: "origin",
@@ -834,6 +916,20 @@ export const SLIDES: Slide[] = [
     notes: "So Alucard lets you tell your position what to do: if this happens, do that. Park it in a stablecoin pool when the price falls out of range and bring it back; leave when fees dry up; or your own condition contract.",
   },
   {
+    id: "flow",
+    title: "From a chat to a signed position",
+    C: Flow,
+    steps: 4,
+    notes: "Here’s what it looks like. You ask your agent, in Claude or ChatGPT or Cursor. It researches with our tools: checks the strategy, replays it over many windows of real swaps, and runs research that picks on April to July and scores only on August to October, so it can’t just fit the past. [click] It gives you one link: only the suggestion, no wallet, no calldata, with a checksum. [click] You open it in the app: the strategy in words, its replay, the deposit, what an exit would cost. You can change the amount. [click] You connect your wallet; the app builds the calls for it, decodes each one, and you sign.",
+  },
+  {
+    id: "drop",
+    title: "While you sleep",
+    C: Drop,
+    steps: 3,
+    notes: "Back to that night, with two LPs. [click] The first has no strategy: the price leaves the range, fees stop, the pool turns the position into the token that fell, and nothing happens until morning. [click] The second signed a strategy before bed. The next ordinary swap crosses the level, Uniswap calls our hook, Chainlink confirms the price, and the whole group exits in that same swap. No bot, nobody awake. Here is how that works.",
+  },
+  {
     id: "hook",
     title: "How the hook works",
     C: HookFilm,
@@ -847,30 +943,17 @@ export const SLIDES: Slide[] = [
     notes: "And before any money moves, you replay the strategy. [click] Every real mainnet swap, your rules exactly as the contract runs them, within 0.1% of the contract’s money. [click] Honest result: the move template won 7 of the 9 windows where it ran, all in the May–June fall, and trailed over the full 180 days. It does what you tell it; the replay shows when that helps. That replay is what the agents use now.",
   },
   {
-    id: "agents",
-    title: "The agent question",
-    C: AgentQuestion,
-    notes: "Now the agent part. Agents are good at exactly this work: watching, researching, adjusting. But today you either give an agent your key, and one injected prompt can sign your position away, or you put your money in someone else’s vault and run their strategy. Alucard takes a third way: the agent proposes, you sign, and the contracts enforce every limit.",
-  },
-  {
-    id: "flow",
-    title: "From a chat to a signed position",
-    C: Flow,
-    steps: 4,
-    notes: "Here’s what it looks like. You ask your agent, in Claude or ChatGPT or Cursor. It researches with our tools: checks the strategy, replays it over many windows of real swaps, and runs research that picks on April to July and scores only on August to October, so it can’t just fit the past. [click] It gives you one link: only the suggestion, no wallet, no calldata, with a checksum. [click] You open it in the app: the strategy in words, its replay, the deposit, what an exit would cost. You can change the amount. [click] You connect your wallet; the app builds the calls for it, decodes each one, and you sign.",
+    id: "alerts",
+    title: "Alerts",
+    C: AlertsSlide,
+    steps: 3,
+    notes: "Alerts. The contracts already run your stops while nobody watches, but you still want to know. A watcher reads Chainlink, your ranges, steps and claims. This is a real one from today: my shared position number 6 exited inside a swap and its tokens are waiting. [click] The alert is published to a Hedera Consensus Service topic: message number 1, ordered and timestamped by consensus, public, and nobody, not even us, can change it. [click] My agent is subscribed to that topic through the mirror node stream, or checks it with get_alerts. It wakes up, tells me in plain words, and gives me the one-line link. No app to install: the agent is the inbox.",
   },
   {
     id: "playbook",
     title: "Playbooks",
     C: Playbook,
     notes: "And if you want the agent to keep managing it: a playbook. You approve a book of two to eight strategies. The agent may switch between them, after a cooldown you set and up to a daily limit. It can never write a strategy, move a token, or switch while one is acting. The position is in your own vault, and you can override, remove the agent, or close at any time. We tested it live on both testnets with a fresh agent key.",
-  },
-  {
-    id: "alerts",
-    title: "Alerts",
-    C: AlertsSlide,
-    steps: 3,
-    notes: "Alerts. The contracts already run your stops while nobody watches, but you still want to know. A watcher reads Chainlink, your ranges, steps and claims. This is a real one from today: my shared position number 6 exited inside a swap and its tokens are waiting. [click] The alert is published to a Hedera Consensus Service topic: message number 1, ordered and timestamped by consensus, public, and nobody, not even us, can change it. [click] My agent is subscribed to that topic through the mirror node stream, or checks it with get_alerts. It wakes up, tells me in plain words, and gives me the one-line link. No app to install: the agent is the inbox.",
   },
   {
     id: "agent-safety",
@@ -901,6 +984,13 @@ export const SLIDES: Slide[] = [
     title: "Thank you",
     C: Close,
     notes: "That’s Alucard. First built at UHI11 for people, now for agents too: they research and propose, you sign, the contracts enforce. The app, the MCP server and the code are public. Thank you.",
+  },
+  {
+    id: "agents",
+    backup: true,
+    title: "The agent question",
+    C: AgentQuestion,
+    notes: "Now the agent part. Agents are good at exactly this work: watching, researching, adjusting. But today you either give an agent your key, and one injected prompt can sign your position away, or you put your money in someone else’s vault and run their strategy. Alucard takes a third way: the agent proposes, you sign, and the contracts enforce every limit.",
   },
   {
     id: "attacks",
