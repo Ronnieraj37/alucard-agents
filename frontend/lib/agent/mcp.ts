@@ -2,7 +2,7 @@
 // without writing HTTP. Stateless: every request gets a fresh server, so it runs on serverless functions.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { FORMAT, HONESTY, type Result, WHAT, check, migrate, playbookPrepare, playbookRead, playbookSwitch, pools, prepare, replay, research, verify, withReview } from "./handlers";
+import { FORMAT, HONESTY, type Result, WHAT, check, migrate, playbookRead, playbookSwitch, pools, prepareFor, replay, research, verify, withReview } from "./handlers";
 import { SELECT_RULES } from "./research";
 
 const INSTRUCTIONS = `${WHAT}
@@ -10,12 +10,13 @@ const INSTRUCTIONS = `${WHAT}
 How to use it: call get_strategy_format once, then list_pools to see pools and their prices. Write a strategy and call
 check_strategy until contractAccepts is true (every problem names its field). Then replay_strategy, with windows: true
 to see many periods rather than one. To choose between several strategies, use run_research: it picks on training
-history and scores the choice on held-out history, which keeps you from fitting the past. If the owner wants it, prepare_open_position returns unsigned transactions for
-the owner's wallet; never present them as sent. If the owner already has a Uniswap position (a v3 or v4 position NFT),
+history and scores the choice on held-out history, which keeps you from fitting the past. If the owner wants it, prepare_open_position returns a link that opens your
+suggestion in the app (leave owner out if you do not know their wallet; with it you also get the unsigned calls). Never
+present anything as sent. If the owner already has a Uniswap position (a v3 or v4 position NFT),
 prepare_migrate_position closes it on Uniswap's contract and reopens the same tokens with the strategy, keeping its
-range unless you send one. Both return review.url: give the owner that link to read and sign the calls in the app
-(never ask them to paste calldata into a wallet). Show review.markdown as it is, a one-line link, and no calldata; copy it
-exactly, never retype it, and tell the owner to open it in their own browser where their wallet is, not in yours. Both report exitCost: what the strategy's swaps would cost at the pool's depth today.
+range unless you send one. All of them return review.markdown: show the owner that one line and nothing else (no
+calldata, no raw link), copied exactly, never retyped (it ends in a checksum). They open it in their own browser, where
+their wallet is, not in yours: the app shows the strategy and its replay, and builds the calls for the wallet they connect. Both report exitCost: what the strategy's swaps would cost at the pool's depth today.
 
 To act for the owner over time without holding their money, use a playbook: prepare_playbook opens the position in the
 owner's own vault with 2 to 8 strategies the owner approves (research them first), and names you as the agent. You may
@@ -141,12 +142,12 @@ export function makeServer(origin = "http://localhost:3000") {
         strategy,
         range,
         settings,
-        owner: z.string().describe("the owner's wallet address, which will sign"),
+        owner: z.string().optional().describe("the owner's wallet, if you know it. Leave out to get only the link: the page builds the calls for the wallet the owner connects"),
         amount: z.object({ token: z.enum(["base", "quote"]), amount: z.number().positive() }).describe("how much of one token to put in; the other is worked out from the price"),
       },
       annotations: READ,
     },
-    async (args) => reply(await withReview(await prepare(bodyOf(args)), origin)),
+    async (args) => reply(await prepareFor("open", bodyOf(args), origin)),
   );
 
   s.registerTool(
@@ -165,7 +166,10 @@ export function makeServer(origin = "http://localhost:3000") {
       },
       annotations: READ,
     },
-    async (args) => reply(await withReview(await migrate(bodyOf(args)), origin)),
+    async (args) => {
+      const x = bodyOf(args);
+      return reply(await withReview(await migrate(x), origin, "migrate", x));
+    },
   );
 
   s.registerTool(
@@ -178,7 +182,7 @@ export function makeServer(origin = "http://localhost:3000") {
         pool,
         strategies: z.array(z.record(z.string(), z.unknown())).min(2).max(8).describe("2 to 8 strategies in the strategy format, one leg each (no plan); the first is live when the position opens"),
         agent: z.string().describe("the address the agent signs its switches with"),
-        owner: z.string().describe("the wallet that signs, owns the vault and gets every token back"),
+        owner: z.string().optional().describe("the wallet that signs and owns the vault, if you know it. Leave out to get only the link: the page builds the calls for the wallet the owner connects"),
         amount: z.object({ token: z.enum(["base", "quote"]), amount: z.number().positive() }).describe("how much to put in, in base or quote tokens"),
         range,
         settings,
@@ -187,7 +191,7 @@ export function makeServer(origin = "http://localhost:3000") {
       },
       annotations: READ,
     },
-    async (args) => reply(await withReview(await playbookPrepare(bodyOf(args)), origin)),
+    async (args) => reply(await prepareFor("playbook", bodyOf(args), origin)),
   );
 
   s.registerTool(

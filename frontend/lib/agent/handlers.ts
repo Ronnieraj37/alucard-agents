@@ -26,6 +26,7 @@ import {
 import { SELECT_RULES, type SelectRule, readCandidates, runResearch, verifyReport } from "./research";
 import { encodeReview, reviewJson } from "../review";
 import { putReview } from "./reviewStore";
+import { type IntentKind, encodeIntent } from "../intent";
 import { prepareMigrate, readSource, targetsFor } from "./migrate";
 import { MAX_STRATEGIES, MAX_SWITCHES_PER_DAY, MIN_COOLDOWN_MINUTES, MIN_STRATEGIES, knownVault, preparePlaybook, prepareSwitch, readPlaybook } from "./playbook";
 import { ACTION_KINDS, type Problem, type RangeInput, TRIGGER_KINDS, readAdvanced, readRange, readRules } from "./schema";
@@ -260,20 +261,28 @@ export async function prepare(x: In): Promise<Result> {
 /** The app's address for links (the review page): PUBLIC_APP_URL if set, else the address the request came to. */
 export const appOrigin = (req: Request) => (process.env.PUBLIC_APP_URL ?? new URL(req.url).origin).replace(/\/$/, "");
 
+const LINK_TEXT: Record<IntentKind, string> = {
+  open: "Open this strategy in Alucard",
+  playbook: "Open this playbook in Alucard",
+  migrate: "Bring your Uniswap position into Alucard",
+};
+
 /**
- * Add a link to the app's review page, where the owner reads what each call does and sends them from their wallet.
- * `url` is short (/sign/<id>) where this server keeps reviews (lib/agent/reviewStore.ts), so an agent can pass it on
- * without changing a character; `fullUrl` carries the calls in its #fragment and needs no server.
+ * Add the link the owner opens: /open#<the request>, which shows the strategy and its replay in the app and builds the
+ * calls for the wallet they connect (lib/intent.ts: no storage, and a checksum, so a link changed in passing is
+ * refused). `markdown` is that link as one line for the chat. `callsUrl` is the review of these exact calls (/sign).
  */
-export async function withReview(r: Result, origin: string): Promise<Result> {
+export async function withReview(r: Result, origin: string, kind: IntentKind, x: In): Promise<Result> {
   const b = r.body as { ok?: boolean; chainId?: number; from?: string; transactions?: { to: string; data: string; value: string; gas?: string }[] };
-  if (!b.ok || !b.transactions?.length || !b.from || !b.chainId) return r;
-  const fullUrl = `${origin}/sign#${encodeReview(b.chainId, b.from, b.transactions)}`;
-  const id = await putReview(reviewJson(b.chainId, b.from, b.transactions));
-  const url = id ? `${origin}/sign/${id}` : fullUrl;
-  const n = b.transactions.length;
-  // the link's text names the real host, so a chat that hides the address still says where it goes
-  const markdown = `[Review and sign ${n} transaction${n === 1 ? "" : "s"} on ${new URL(origin).host}](${url})`;
+  if (!b.ok) return r;
+  const url = `${origin}/open#${await encodeIntent(kind, chainInfo().chainId, x)}`;
+  const markdown = `[${LINK_TEXT[kind]} and sign · ${new URL(origin).host}](${url})`;
+  let callsUrl: string | undefined;
+  if (b.transactions?.length && b.from && b.chainId) {
+    const json = reviewJson(b.chainId, b.from, b.transactions);
+    const id = await putReview(json);
+    callsUrl = id ? `${origin}/sign/${id}` : `${origin}/sign#${encodeReview(b.chainId, b.from, b.transactions)}`;
+  }
   return {
     ...r,
     body: {
@@ -281,13 +290,28 @@ export async function withReview(r: Result, origin: string): Promise<Result> {
       review: {
         url,
         markdown,
-        ...(id ? { id, expires: "in 7 days", fullUrl } : {}),
-        note:
-          "Show the owner `markdown` as it is, on its own line: a one-line link, no calldata. Copy it, never retype it (one changed character and the page refuses it), and never point it anywhere else. Tell them to open it in their own browser, where their wallet is, not in your built-in browser. The page decodes every call from its data, says what it does, and sends them one by one from their wallet." +
-          (id ? " The page checks that what it loads hashes to the link's id, so nobody can change the calls behind it." : " The transactions are in the #fragment, which is never sent to a server."),
+        ...(callsUrl ? { callsUrl } : {}),
+        note: "Show the owner `markdown` as it is, on one line: a link, no calldata. Copy it exactly, never retype it (the page refuses a changed link). They open it in their own browser, where their wallet is: the app shows the strategy and its replay, lets them change the amount, builds the calls for the wallet they connect, says what each one does, and sends them from it.",
       },
     },
   };
+}
+
+// a stand-in owner for a preview: never sent anything; only read to size the deposit and list approvals
+const PREVIEW_OWNER = "0x000000000000000000000000000000000000dEaD";
+
+/**
+ * prepare (open) or playbookPrepare, with the owner optional: without one, the answer is a preview (the strategy in
+ * words, the deposit, exit costs) and the link, and no calls: the page builds them for the wallet the owner connects.
+ */
+export async function prepareFor(kind: "open" | "playbook", x: In, origin: string): Promise<Result> {
+  const preview = x.owner === undefined;
+  const run = kind === "open" ? prepare : playbookPrepare;
+  const r = await withReview(await run(preview ? { ...x, owner: PREVIEW_OWNER } : x), origin, kind, x);
+  if (!preview || !r.body.ok) return r;
+  const { transactions: _t, from: _f, note: _n, review, ...rest } = r.body as Record<string, unknown> & { review: Record<string, unknown> };
+  const { callsUrl: _c, ...link } = review;
+  return { ...r, body: { ...rest, preview: true, note: "No owner was given, so there are no calls yet: the page builds them for the wallet the owner connects.", review: link } };
 }
 
 // ---------------------------------------------------------------- playbooks: an agent switches between approved strategies

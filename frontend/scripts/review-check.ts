@@ -9,6 +9,14 @@ import { CHAIN_ID } from "../lib/chain";
 import { CORE, POOLS } from "../lib/pools";
 import { createHash } from "node:crypto";
 import { decodeReview, encodeReview, parseReview, reviewCalls, type ReviewPayload } from "../lib/review";
+import { decodeIntent } from "../lib/intent";
+
+/** A link body made by hand (with a valid checksum), to see what the page does with what the API never makes. */
+async function encodeIntentRaw(x: object): Promise<string> {
+  const z = new Uint8Array(await new Response(new Blob([JSON.stringify(x)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  const body = Buffer.from(z).toString("base64url");
+  return `${body}.${createHash("sha256").update(body).digest("base64url").slice(0, 8)}`;
+}
 
 const API = process.env.API ?? "http://localhost:3100";
 const OWNER = getAddress("0x00000000000000000000000000000000000a9e17");
@@ -36,11 +44,10 @@ async function main() {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ pool: usdc.index, owner: OWNER, amount: { token: "quote", amount: 500 }, strategy: { down: { trigger: { kind: "leave" }, actions: [{ kind: "withdraw", pct: 100 }, { kind: "convert", to: "quote" }] } } }),
   }).then((r) => r.json());
-  check(res.ok && typeof res.review?.url === "string", "prepare returns a review link", res.review ?? res);
-  const short = String(res.review?.url ?? "").match(/\/sign\/([A-Za-z0-9_-]{16})$/);
-  check(!!short && res.review.url.length < 80, "the link is short (/sign/ and a 16-character id), so an agent can pass it on intact", res.review?.url);
-  check(String(res.review?.fullUrl ?? "").includes("/sign#"), "the long link, which needs no server, comes with it");
-  const frag = String(res.review?.fullUrl ?? res.review?.url ?? "").split("#")[1] ?? "";
+  check(res.ok && typeof res.review?.url === "string" && res.review.url.includes("/open#"), "prepare returns a link to open it in the app", res.review ?? res);
+  const short = String(res.review?.callsUrl ?? "").match(/\/sign\/([A-Za-z0-9_-]{16})$/);
+  check(!!short, "and a short link to review these exact calls", res.review?.callsUrl);
+  const frag = encodeReview(res.chainId, res.from, res.transactions);
   if (short) {
     const kept = await fetch(`${API}/api/v1/reviews/${short[1]}`);
     const text = await kept.text();
@@ -53,7 +60,31 @@ async function main() {
     check(wrong.status === 404, "a link with one character changed finds nothing", wrong.status);
   }
   const host = new URL(API).host;
-  check(res.review?.markdown === `[Review and sign ${res.transactions.length} transaction${res.transactions.length === 1 ? "" : "s"} on ${host}](${res.review?.url})`, "it comes as a one-line markdown link that names the real host", res.review?.markdown);
+  check(res.review?.markdown === `[Open this strategy in Alucard and sign · ${host}](${res.review?.url})`, "it comes as a one-line markdown link that names the real host", res.review?.markdown);
+
+  console.log("\nthe link to open it in the app");
+  const ofrag = String(res.review?.url ?? "").split("#")[1] ?? "";
+  const oi = await decodeIntent(ofrag);
+  check("intent" in oi && oi.intent.kind === "open" && oi.intent.chainId === CHAIN_ID && (oi.intent.req as { pool: number }).pool === usdc.index, "it reads back as this pool's suggestion", oi);
+  check("intent" in oi && !("owner" in oi.intent.req), "it carries no wallet: the owner connects theirs on the page");
+  check(String(res.review?.url).length < 600, `it is short enough to pass on (${String(res.review?.url).length} characters)`);
+  let changedRefused = 0;
+  const positions = [0, 5, Math.floor(ofrag.length / 2), ofrag.length - 12, ofrag.length - 1];
+  for (const i of positions) {
+    const c = ofrag[i] === "A" ? "B" : "A";
+    const r = await decodeIntent(ofrag.slice(0, i) + c + ofrag.slice(i + 1));
+    if ("error" in r) changedRefused++;
+  }
+  check(changedRefused === positions.length, "one character changed anywhere: refused, not misread", changedRefused);
+  check("error" in (await decodeIntent(ofrag.slice(0, -3))), "a cut-off link is refused");
+  const withOwner = await encodeIntentRaw({ v: 1, kind: "open", chainId: CHAIN_ID, req: { pool: 1, owner: THIEF } });
+  check("error" in (await decodeIntent(withOwner)), "a link that names a wallet is refused");
+  const preview = await fetch(`${API}/api/v1/positions/prepare`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ pool: usdc.index, amount: { token: "quote", amount: 500 }, strategy: { down: { trigger: { kind: "leave" }, actions: [{ kind: "withdraw", pct: 100 }, { kind: "convert", to: "quote" }] } } }),
+  }).then((r) => r.json());
+  check(preview.ok && preview.preview === true && !("transactions" in preview) && !("from" in preview) && String(preview.review?.url).includes("/open#") && !preview.review?.callsUrl, "with no owner: a preview and the link, and no calls", preview);
 
   console.log("\nwhat an attacker would try on the store and the page");
   const put = await fetch(`${API}/api/v1/reviews/AAAAAAAAAAAAAAAA`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ v: 1, chainId: CHAIN_ID, from: OWNER, txs: [] }) });
@@ -123,7 +154,9 @@ async function main() {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ pool: usdc.index, owner: OWNER, agent: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", amount: { token: "quote", amount: 500 }, strategies: [{ down: { trigger: { kind: "leave" }, actions: [{ kind: "withdraw", pct: 100 }] } }, { down: { trigger: { kind: "trail", trailPct: 5 }, actions: [{ kind: "withdraw", pct: 100 }] } }] }),
   }).then((r) => r.json());
-  const pd = decodeReview(String(pb.review?.fullUrl ?? pb.review?.url ?? "").split("#")[1] ?? "");
+  const pd = decodeReview(encodeReview(pb.chainId, pb.from, pb.transactions));
+  const pi = await decodeIntent(String(pb.review?.url ?? "").split("#")[1] ?? "");
+  check("intent" in pi && pi.intent.kind === "playbook" && Array.isArray(pi.intent.req.strategies) && !("owner" in pi.intent.req), "prepare_playbook links to the playbook in the app, without the wallet", pi);
   check(!("error" in pd), "prepare_playbook returns a review link that reads back", pb.errors ?? pb.review);
   if (!("error" in pd)) {
     const r = reviewCalls(pd.payload, OWNER);

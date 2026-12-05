@@ -59,7 +59,9 @@ const vr = await call("verify_research_report", { report: r.j.report, signature:
 check("and it verifies", !vr.isError && vr.j.valid === true, vr.j);
 
 r = await call("prepare_playbook", { pool: 1, strategies: [strategy, { down: { trigger: { kind: "trail", trailPct: 5 }, actions: [{ kind: "withdraw", pct: 100 }] } }], agent: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", owner: "0x00000000000000000000000000000000000a9e17", amount: { token: "quote", amount: 500 } });
-check("prepare_playbook returns the owner's calls and a review link, or says there is no factory", (!r.isError && r.j.transactions.length > 0 && /\/sign\/[A-Za-z0-9_-]{16}$|\/sign#/.test(r.j.review.url)) || (r.isError && r.j.errors[0].message.includes("PlaybookFactory")), r.j);
+check("prepare_playbook returns the owner's calls and a review link, or says there is no factory", (!r.isError && r.j.transactions.length > 0 && /\/open#/.test(r.j.review.url) && r.j.review.markdown.startsWith("[Open this playbook in Alucard")) || (r.isError && r.j.errors[0].message.includes("PlaybookFactory")), r.j);
+r = await call("prepare_playbook", { pool: 1, strategies: [strategy, { down: { trigger: { kind: "trail", trailPct: 5 }, actions: [{ kind: "withdraw", pct: 100 }] } }], agent: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", amount: { token: "quote", amount: 500 } });
+check("with no owner, prepare_playbook gives the link to open it in the app and no calls", (!r.isError && r.j.preview === true && !r.j.transactions && /\/open#/.test(r.j.review.url)) || (r.isError && r.j.errors[0].message.includes("PlaybookFactory")), r.j);
 r = await call("prepare_playbook", { pool: 1, strategies: [strategy], agent: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", owner: "0x00000000000000000000000000000000000a9e17", amount: { token: "quote", amount: 500 } });
 check("a book of one strategy is refused before it reaches the API", r.isError, r.j);
 r = await call("get_playbook", { vault: "0x00000000000000000000000000000000000b0b17" });

@@ -138,13 +138,15 @@ Things to get right:
 
 ### 6. Prepare transactions (only when the owner asks)
 
-`prepare_open_position` needs `owner` (the address that will sign) and `amount` (`{token: "base" | "quote", amount}`).
-It returns approvals still missing plus `join` or `createOrder`, each with `to`, `data` and `value`, and a
-`review.url`: give the owner that link as `review.markdown` (one line, e.g. `[Review and sign 2 transactions on alucard-agents.vercel.app](…)`;
-never paste calldata into the chat), copied exactly as returned (never retyped: one changed character and the page
-refuses it), and tell them to open it in their own browser where their wallet is, not in a browser of yours. It is short
-(`/sign/<id>`, valid for 7 days) and the page checks the calls it loads hash to the id; `review.fullUrl` carries the
-calls in the link itself, for when the short one has expired. The page decodes every call from its own data, says in words what it does,
+`prepare_open_position` needs `amount` (`{token: "base" | "quote", amount}`); `owner` (the address that will sign) is
+optional. Without it you get a preview (the strategy in words, `deposit`, `exitCost`, `warnings`) and the link, and no
+calls; with it, also the approvals still missing plus `join` or `createOrder`. Either way, give the owner
+`review.markdown` and nothing else: one line, e.g.
+`[Open this strategy in Alucard and sign · alucard-agents.vercel.app](…)`. Never paste calldata or the raw link into the
+chat. Copy it exactly as returned, never retyped: it ends in a checksum, and a changed character makes the page refuse
+it. Tell them to open it in their own browser, where their wallet is, not in a browser of yours. The link carries your
+suggestion, never a wallet: the app shows the strategy, lets them replay it on real swaps and change the amount, and
+builds the calls for the wallet they connect. The page decodes every call from its own data, says in words what it does,
 flags anything unexpected (an unlimited approval, a contract it does not know), and sends the calls one by one from
 the owner's wallet; the transactions travel in the URL's #fragment, which never reaches a server. Show the
 owner what each transaction does, the `deposit` amounts (expected and at most), and the `warnings`. You never sign or

@@ -16,7 +16,7 @@ import { conditionalOrdersAbi, faucetAbi, rulesAbi, sharedPositionsAbi, testToke
 import { positionManagerAbi } from "../lib/abis-extra";
 import { CORE, POOLS, type Pool, amountsFor, liquidityFor, sqrtFromX96 } from "../lib/pools";
 import { UNISWAP } from "../lib/agent/uniswap";
-import { decodeReview, reviewCalls } from "../lib/review";
+import { decodeReview, encodeReview, reviewCalls } from "../lib/review";
 
 const RPC = process.env.RPC_URL ?? "http://127.0.0.1:8546";
 if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(RPC)) throw new Error(`local fork only, got ${RPC}`);
@@ -157,7 +157,7 @@ async function runMigration(name: string, body: object, p: Pool, oldNft: { addr:
   const before = await Promise.all([bal(p.token0.address, LP), bal(p.token1.address, LP)]);
   let last: Awaited<ReturnType<typeof sendRaw>> | undefined;
   check(!!b.transactions[0].gas, "the close call comes with a gas limit");
-  const link = decodeReview(String(b.review?.fullUrl ?? b.review?.url ?? "").split("#")[1] ?? "");
+  const link = decodeReview(encodeReview(b.chainId, b.from, b.transactions));
   const rv = "error" in link ? null : reviewCalls(link.payload, LP);
   check(!!rv && rv.problems.length === 0 && rv.steps.every((s) => s.kind !== "unknown" && s.problems.length === 0) && /^close(V3|V4)$/.test(rv.steps[0].kind), "its review link reads every call as safe, starting with the close", rv?.steps.map((s) => [s.kind, s.problems]));
   for (const t of b.transactions as { to: Hex; data: Hex; value: string; gas?: string; why: string }[]) last = await sendRaw(LP, t.to, t.data, BigInt(t.value), t.gas ? BigInt(t.gas) : undefined);

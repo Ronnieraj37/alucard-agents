@@ -93,7 +93,7 @@ export default function Review({ id }: { id?: string }) {
   );
 }
 
-function Notice({ tone, text }: { tone: "muted" | "rose" | "amber"; text: string }) {
+export function Notice({ tone, text }: { tone: "muted" | "rose" | "amber"; text: string }) {
   const color = tone === "rose" ? "text-[var(--rose)]" : tone === "amber" ? "text-[var(--amber)]" : "text-[var(--muted)]";
   return (
     <div className={`card flex items-start gap-3 p-4 text-[13.5px] ${color}`}>
@@ -103,7 +103,7 @@ function Notice({ tone, text }: { tone: "muted" | "rose" | "amber"; text: string
   );
 }
 
-function Steps({ payload }: { payload: ReviewPayload }) {
+export function Steps({ payload }: { payload: ReviewPayload }) {
   const { address } = useAccount();
   const walletChain = useChainId();
   const { switchChain } = useSwitchChain();
@@ -241,7 +241,7 @@ function Steps({ payload }: { payload: ReviewPayload }) {
 }
 
 /** Before a wallet is connected: how to connect, or, in a browser with no wallet (an agent's own, say), where to go. */
-function NoWallet() {
+export function NoWallet() {
   const [hasWallet, setHasWallet] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
   useEffect(() => setHasWallet(typeof window !== "undefined" && !!(window as { ethereum?: unknown }).ethereum), []);
