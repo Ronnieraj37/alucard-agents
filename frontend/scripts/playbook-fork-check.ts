@@ -159,7 +159,7 @@ async function open(body: Record<string, unknown>, label: string) {
   check(r.status === 200 && r.body.ok, `${label}: the API prepares it (${r.status}${r.body.errors ? " " + JSON.stringify(r.body.errors) : ""})`);
   if (r.status !== 200) return null;
   const b = r.body;
-  const link = decodeReview(String(b.review?.url ?? "").split("#")[1] ?? "");
+  const link = decodeReview(String(b.review?.fullUrl ?? b.review?.url ?? "").split("#")[1] ?? "");
   const rv = "error" in link ? null : reviewCalls(link.payload, LP);
   const last = rv?.steps.at(-1);
   check(!!rv && rv.problems.length === 0 && rv.steps.every((s) => s.kind !== "unknown" && s.problems.length === 0) && last?.kind === "openPlaybook", `${label}: its review link reads every call as safe, ending with the playbook`, rv?.steps.map((s) => [s.kind, s.problems]));

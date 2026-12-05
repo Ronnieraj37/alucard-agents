@@ -7,7 +7,8 @@ import { positionManagerAbi } from "../lib/abis-extra";
 import { testTokenAbi } from "../lib/generated/abis";
 import { CHAIN_ID } from "../lib/chain";
 import { CORE, POOLS } from "../lib/pools";
-import { decodeReview, encodeReview, reviewCalls, type ReviewPayload } from "../lib/review";
+import { createHash } from "node:crypto";
+import { decodeReview, encodeReview, parseReview, reviewCalls, type ReviewPayload } from "../lib/review";
 
 const API = process.env.API ?? "http://localhost:3100";
 const OWNER = getAddress("0x00000000000000000000000000000000000a9e17");
@@ -35,8 +36,42 @@ async function main() {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ pool: usdc.index, owner: OWNER, amount: { token: "quote", amount: 500 }, strategy: { down: { trigger: { kind: "leave" }, actions: [{ kind: "withdraw", pct: 100 }, { kind: "convert", to: "quote" }] } } }),
   }).then((r) => r.json());
-  check(res.ok && typeof res.review?.url === "string" && res.review.url.includes("/sign#"), "prepare returns a review link", res.review ?? res);
-  const frag = String(res.review?.url ?? "").split("#")[1] ?? "";
+  check(res.ok && typeof res.review?.url === "string", "prepare returns a review link", res.review ?? res);
+  const short = String(res.review?.url ?? "").match(/\/sign\/([A-Za-z0-9_-]{16})$/);
+  check(!!short && res.review.url.length < 80, "the link is short (/sign/ and a 16-character id), so an agent can pass it on intact", res.review?.url);
+  check(String(res.review?.fullUrl ?? "").includes("/sign#"), "the long link, which needs no server, comes with it");
+  const frag = String(res.review?.fullUrl ?? res.review?.url ?? "").split("#")[1] ?? "";
+  if (short) {
+    const kept = await fetch(`${API}/api/v1/reviews/${short[1]}`);
+    const text = await kept.text();
+    const hash = createHash("sha256").update(text).digest("base64url");
+    check(kept.ok && hash.startsWith(short[1]), "the short link loads text that hashes to its id (what the page checks)");
+    const both = parseReview(text);
+    const long = decodeReview(frag);
+    check(!("error" in both) && !("error" in long) && JSON.stringify(both.payload) === JSON.stringify(long.payload), "it holds exactly the calls of the long link");
+    const wrong = await fetch(`${API}/api/v1/reviews/${short[1].slice(0, 15)}${short[1].endsWith("A") ? "B" : "A"}`);
+    check(wrong.status === 404, "a link with one character changed finds nothing", wrong.status);
+  }
+  const host = new URL(API).host;
+  check(res.review?.markdown === `[Review and sign ${res.transactions.length} transaction${res.transactions.length === 1 ? "" : "s"} on ${host}](${res.review?.url})`, "it comes as a one-line markdown link that names the real host", res.review?.markdown);
+
+  console.log("\nwhat an attacker would try on the store and the page");
+  const put = await fetch(`${API}/api/v1/reviews/AAAAAAAAAAAAAAAA`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ v: 1, chainId: CHAIN_ID, from: OWNER, txs: [] }) });
+  check(put.status === 405, "nobody can store calls of their own: only prepare writes reviews", put.status);
+  for (const bad of ["..%2F..%2Fetc", "AAAA", "AAAAAAAAAAAAAAAAAAAA", "%3Cscript%3E"]) {
+    const r = await fetch(`${API}/api/v1/reviews/${bad}`);
+    check(r.status === 404, `a malformed id (${bad}) finds nothing`, r.status);
+  }
+  const page = await fetch(`${API}/sign/AAAAAAAAAAAAAAAA`);
+  const csp = page.headers.get("content-security-policy") ?? "";
+  check(/frame-ancestors 'self'/.test(csp) && page.headers.get("x-frame-options") === "SAMEORIGIN", "no other site can frame the sign page (clickjacking)", csp);
+  check(page.headers.get("x-content-type-options") === "nosniff", "the browser does not guess content types");
+  // what the page does with what the server returns: the hash must start with the id
+  if (short) {
+    const text = await (await fetch(`${API}/api/v1/reviews/${short[1]}`)).text();
+    const swapped = text.replace(OWNER.slice(2), THIEF.slice(2));
+    check(!createHash("sha256").update(swapped).digest("base64url").startsWith(short[1]), "calls swapped behind the link no longer hash to its id, so the page refuses them");
+  }
   const d = decodeReview(frag);
   check(!("error" in d), "the link reads back");
   if (!("error" in d)) {
@@ -88,7 +123,7 @@ async function main() {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ pool: usdc.index, owner: OWNER, agent: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", amount: { token: "quote", amount: 500 }, strategies: [{ down: { trigger: { kind: "leave" }, actions: [{ kind: "withdraw", pct: 100 }] } }, { down: { trigger: { kind: "trail", trailPct: 5 }, actions: [{ kind: "withdraw", pct: 100 }] } }] }),
   }).then((r) => r.json());
-  const pd = decodeReview(String(pb.review?.url ?? "").split("#")[1] ?? "");
+  const pd = decodeReview(String(pb.review?.fullUrl ?? pb.review?.url ?? "").split("#")[1] ?? "");
   check(!("error" in pd), "prepare_playbook returns a review link that reads back", pb.errors ?? pb.review);
   if (!("error" in pd)) {
     const r = reviewCalls(pd.payload, OWNER);

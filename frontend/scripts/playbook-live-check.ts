@@ -104,11 +104,11 @@ async function main() {
   const req = { pool: p.index, owner: LP.address, agent: AGENT.address, amount: { token: "quote", amount: 50 }, range: { lowPct: -5, highPct: 5 }, cooldownMinutes: 10, maxSwitchesPerDay: 3, strategies: [{ down: exit }, { down: stop }] };
 
   console.log("\nopening");
-  const r = withReview(await playbookPrepare(req), "https://alucard.example");
+  const r = await withReview(await playbookPrepare(req), "https://alucard.example");
   const b = r.body as Record<string, any>;
   check(r.status === 200 && b.ok, "the API prepares the playbook (200)", b.errors ?? b);
   if (r.status !== 200) throw new Error("cannot go on");
-  const decoded = decodeReview(String(b.review.url).split("#")[1]);
+  const decoded = decodeReview(String(b.review.fullUrl ?? b.review.url).split("#")[1]);
   const review = "payload" in decoded ? reviewCalls(decoded.payload, LP.address) : { steps: [], problems: [decoded.error] };
   check(review.problems.length === 0 && review.steps.at(-1)?.kind === "openPlaybook", "its review link reads every call, ending with the playbook", review.problems);
   check(b.transactions.slice(0, -1).every((t: { to: string }) => [p.token0.address, p.token1.address].map((a) => a.toLowerCase()).includes(t.to.toLowerCase())), "the calls before it are token approvals");

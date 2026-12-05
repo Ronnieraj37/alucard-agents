@@ -24,7 +24,8 @@ import {
   ticksFor,
 } from "./core";
 import { SELECT_RULES, type SelectRule, readCandidates, runResearch, verifyReport } from "./research";
-import { encodeReview } from "../review";
+import { encodeReview, reviewJson } from "../review";
+import { putReview } from "./reviewStore";
 import { prepareMigrate, readSource, targetsFor } from "./migrate";
 import { MAX_STRATEGIES, MAX_SWITCHES_PER_DAY, MIN_COOLDOWN_MINUTES, MIN_STRATEGIES, knownVault, preparePlaybook, prepareSwitch, readPlaybook } from "./playbook";
 import { ACTION_KINDS, type Problem, type RangeInput, TRIGGER_KINDS, readAdvanced, readRange, readRules } from "./schema";
@@ -259,12 +260,34 @@ export async function prepare(x: In): Promise<Result> {
 /** The app's address for links (the review page): PUBLIC_APP_URL if set, else the address the request came to. */
 export const appOrigin = (req: Request) => (process.env.PUBLIC_APP_URL ?? new URL(req.url).origin).replace(/\/$/, "");
 
-/** Add a link to the app's review page, where the owner reads what each call does and sends them from their wallet. */
-export function withReview(r: Result, origin: string): Result {
+/**
+ * Add a link to the app's review page, where the owner reads what each call does and sends them from their wallet.
+ * `url` is short (/sign/<id>) where this server keeps reviews (lib/agent/reviewStore.ts), so an agent can pass it on
+ * without changing a character; `fullUrl` carries the calls in its #fragment and needs no server.
+ */
+export async function withReview(r: Result, origin: string): Promise<Result> {
   const b = r.body as { ok?: boolean; chainId?: number; from?: string; transactions?: { to: string; data: string; value: string; gas?: string }[] };
   if (!b.ok || !b.transactions?.length || !b.from || !b.chainId) return r;
-  const url = `${origin}/sign#${encodeReview(b.chainId, b.from, b.transactions)}`;
-  return { ...r, body: { ...r.body, review: { url, note: "Give the owner this link: the page decodes every call from its data, says what it does, and sends them one by one from their wallet. The transactions are in the #fragment, which is never sent to a server." } } };
+  const fullUrl = `${origin}/sign#${encodeReview(b.chainId, b.from, b.transactions)}`;
+  const id = await putReview(reviewJson(b.chainId, b.from, b.transactions));
+  const url = id ? `${origin}/sign/${id}` : fullUrl;
+  const n = b.transactions.length;
+  // the link's text names the real host, so a chat that hides the address still says where it goes
+  const markdown = `[Review and sign ${n} transaction${n === 1 ? "" : "s"} on ${new URL(origin).host}](${url})`;
+  return {
+    ...r,
+    body: {
+      ...r.body,
+      review: {
+        url,
+        markdown,
+        ...(id ? { id, expires: "in 7 days", fullUrl } : {}),
+        note:
+          "Show the owner `markdown` as it is, on its own line: a one-line link, no calldata. Copy it, never retype it (one changed character and the page refuses it), and never point it anywhere else. Tell them to open it in their own browser, where their wallet is, not in your built-in browser. The page decodes every call from its data, says what it does, and sends them one by one from their wallet." +
+          (id ? " The page checks that what it loads hashes to the link's id, so nobody can change the calls behind it." : " The transactions are in the #fragment, which is never sent to a server."),
+      },
+    },
+  };
 }
 
 // ---------------------------------------------------------------- playbooks: an agent switches between approved strategies

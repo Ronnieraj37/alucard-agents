@@ -24,19 +24,35 @@ const MAX_TXS = 8;
 const b64url = (s: string) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64url = (s: string) => atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
 
+/** A review's JSON text: what a short link's id is the hash of, and what the long link's #fragment encodes. */
+export function reviewJson(chainId: number, from: string, txs: { to: string; data: string; value: string; gas?: string }[]): string {
+  const p: ReviewPayload = { v: 1, chainId, from: getAddress(from), txs: txs.map((t) => ({ to: t.to as Hex, data: t.data as Hex, value: t.value, ...(t.gas ? { gas: t.gas } : {}) })) };
+  return JSON.stringify(p);
+}
+
 /** The #fragment of a review link for these transactions. */
 export function encodeReview(chainId: number, from: string, txs: { to: string; data: string; value: string; gas?: string }[]): string {
-  const p: ReviewPayload = { v: 1, chainId, from: getAddress(from), txs: txs.map((t) => ({ to: t.to as Hex, data: t.data as Hex, value: t.value, ...(t.gas ? { gas: t.gas } : {}) })) };
-  return b64url(JSON.stringify(p));
+  return b64url(reviewJson(chainId, from, txs));
 }
+
+const DAMAGED = "This link is damaged: it carries no transactions Alucard can read. It was probably changed while being copied: ask your agent for the short link (/sign/ and 16 characters), and to give it exactly as the tool returned it.";
 
 /** The transactions in a link's #fragment, or why it cannot be read. Only the shape is checked here. */
 export function decodeReview(fragment: string): { payload: ReviewPayload } | { error: string } {
+  try {
+    return parseReview(unb64url(fragment.replace(/^#/, "")));
+  } catch {
+    return { error: DAMAGED };
+  }
+}
+
+/** The transactions in a review's JSON text, or why it cannot be read. Only the shape is checked here. */
+export function parseReview(json: string): { payload: ReviewPayload } | { error: string } {
   let x: unknown;
   try {
-    x = JSON.parse(unb64url(fragment.replace(/^#/, "")));
+    x = JSON.parse(json);
   } catch {
-    return { error: "This link is damaged: it carries no transactions Alucard can read." };
+    return { error: DAMAGED };
   }
   const o = x as Partial<ReviewPayload>;
   const hex = (s: unknown) => typeof s === "string" && /^0x[0-9a-fA-F]*$/.test(s);

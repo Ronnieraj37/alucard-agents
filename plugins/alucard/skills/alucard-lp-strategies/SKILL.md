@@ -140,7 +140,11 @@ Things to get right:
 
 `prepare_open_position` needs `owner` (the address that will sign) and `amount` (`{token: "base" | "quote", amount}`).
 It returns approvals still missing plus `join` or `createOrder`, each with `to`, `data` and `value`, and a
-`review.url`: give the owner that link. The page decodes every call from its own data, says in words what it does,
+`review.url`: give the owner that link as `review.markdown` (one line, e.g. `[Review and sign 2 transactions on alucard-agents.vercel.app](…)`;
+never paste calldata into the chat), copied exactly as returned (never retyped: one changed character and the page
+refuses it), and tell them to open it in their own browser where their wallet is, not in a browser of yours. It is short
+(`/sign/<id>`, valid for 7 days) and the page checks the calls it loads hash to the id; `review.fullUrl` carries the
+calls in the link itself, for when the short one has expired. The page decodes every call from its own data, says in words what it does,
 flags anything unexpected (an unlimited approval, a contract it does not know), and sends the calls one by one from
 the owner's wallet; the transactions travel in the URL's #fragment, which never reaches a server. Show the
 owner what each transaction does, the `deposit` amounts (expected and at most), and the `warnings`. You never sign or

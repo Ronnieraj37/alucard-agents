@@ -14,7 +14,8 @@ history and scores the choice on held-out history, which keeps you from fitting 
 the owner's wallet; never present them as sent. If the owner already has a Uniswap position (a v3 or v4 position NFT),
 prepare_migrate_position closes it on Uniswap's contract and reopens the same tokens with the strategy, keeping its
 range unless you send one. Both return review.url: give the owner that link to read and sign the calls in the app
-(never ask them to paste calldata into a wallet). Both report exitCost: what the strategy's swaps would cost at the pool's depth today.
+(never ask them to paste calldata into a wallet). Show review.markdown as it is, a one-line link, and no calldata; copy it
+exactly, never retype it, and tell the owner to open it in their own browser where their wallet is, not in yours. Both report exitCost: what the strategy's swaps would cost at the pool's depth today.
 
 To act for the owner over time without holding their money, use a playbook: prepare_playbook opens the position in the
 owner's own vault with 2 to 8 strategies the owner approves (research them first), and names you as the agent. You may
@@ -145,7 +146,7 @@ export function makeServer(origin = "http://localhost:3000") {
       },
       annotations: READ,
     },
-    async (args) => reply(withReview(await prepare(bodyOf(args)), origin)),
+    async (args) => reply(await withReview(await prepare(bodyOf(args)), origin)),
   );
 
   s.registerTool(
@@ -164,7 +165,7 @@ export function makeServer(origin = "http://localhost:3000") {
       },
       annotations: READ,
     },
-    async (args) => reply(withReview(await migrate(bodyOf(args)), origin)),
+    async (args) => reply(await withReview(await migrate(bodyOf(args)), origin)),
   );
 
   s.registerTool(
@@ -186,7 +187,7 @@ export function makeServer(origin = "http://localhost:3000") {
       },
       annotations: READ,
     },
-    async (args) => reply(withReview(await playbookPrepare(bodyOf(args)), origin)),
+    async (args) => reply(await withReview(await playbookPrepare(bodyOf(args)), origin)),
   );
 
   s.registerTool(

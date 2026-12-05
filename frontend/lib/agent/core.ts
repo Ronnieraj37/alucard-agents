@@ -148,7 +148,10 @@ export const RESEARCH_SPLIT = 1785542400; // 2026-08-01 00:00 UTC
 function backtestUrl(): string {
   if (process.env.BACKTEST_URL) return process.env.BACKTEST_URL;
   if (process.env.NODE_ENV === "development") return "http://127.0.0.1:8787/api/backtest";
-  const host = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://127.0.0.1:3000";
+  // production: the project's public address. VERCEL_URL is this deployment's own address, which Vercel's
+  // Deployment Protection puts behind a login, so a server calling it gets a refusal instead of the engine.
+  const vercel = process.env.VERCEL_ENV === "production" && process.env.VERCEL_PROJECT_PRODUCTION_URL ? process.env.VERCEL_PROJECT_PRODUCTION_URL : process.env.VERCEL_URL;
+  const host = vercel ? `https://${vercel}` : "http://127.0.0.1:3000";
   return `${host}/api/backtest`;
 }
 
@@ -217,7 +220,11 @@ export async function runEngine(req: object): Promise<Record<string, unknown>> {
   } catch {
     throw new Error("the replay engine is not available right now");
   }
-  if (!res.ok) throw new Error(String(body.error ?? `replay failed (${res.status})`));
+  if (!res.ok) {
+    const err = body.error as unknown;
+    const msg = typeof err === "string" ? err : err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : JSON.stringify(err ?? null);
+    throw new Error(err ? `the replay engine refused: ${msg} (${res.status})` : `replay failed (${res.status})`);
+  }
   return body;
 }
 

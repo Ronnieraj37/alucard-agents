@@ -14,5 +14,5 @@ export async function POST(req: Request) {
   const busy = limited(req, "playbook", 30);
   if (busy) return busy;
   const b = await readBody(req);
-  return b instanceof Response ? b : send(withReview(await playbookPrepare(b), appOrigin(req)));
+  return b instanceof Response ? b : send(await withReview(await playbookPrepare(b), appOrigin(req)));
 }
