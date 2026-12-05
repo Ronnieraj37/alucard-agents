@@ -662,14 +662,14 @@ function ForUniswap() {
 function Proof() {
   const nums: [number, string, string][] = [
     [TESTS, "", "contract tests, attacks included"],
-    [11, "", "MCP tools, all read-only: none signs or holds money"],
+    [12, "", "MCP tools, all read-only: none signs or holds money"],
     [48181, "", "strategy shapes: the builder and the contract agree on every one"],
   ];
   return (
     <>
       <Head eyebrow="Built" title={<>Live on Sepolia <em>and Unichain.</em></>} />
       <p className="s-lead in" style={{ ...d(150), marginTop: 24 }}>
-        Agents end to end on both testnets: open, refuse, wait out the cooldown, switch with the agent’s own key, take over, close.
+        Agents end to end on both testnets: open, refuse, wait out the cooldown, switch with the agent’s own key, take over, close. Alerts on Hedera testnet, topic 0.0.11750247.
       </p>
       <div className="tri" style={{ marginTop: 80 }}>
         {nums.map(([n, sfx, t], k) => (
