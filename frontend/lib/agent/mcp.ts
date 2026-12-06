@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { FORMAT, HONESTY, type Result, WHAT, alerts, check, migrate, playbookRead, playbookSwitch, pools, prepareFor, replay, research, verify, withReview } from "./handlers";
 import { SELECT_RULES } from "./research";
+import { CHART_HTML, CHART_MIME, CHART_URI } from "./mcpChart";
 
 const INSTRUCTIONS = `${WHAT}
 
@@ -45,9 +46,18 @@ const reply = (r: Result) => ({
 const bodyOf = (args: Record<string, unknown>) => Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined));
 
 const READ = { readOnlyHint: true, openWorldHint: true } as const;
+/** Hosts that support MCP Apps show the result as a chart (lib/agent/mcpChart.ts); others read the JSON. */
+const CHART = { ui: { resourceUri: CHART_URI }, "openai/outputTemplate": CHART_URI } as const;
 
 export function makeServer(origin = "http://localhost:3000") {
   const s = new McpServer({ name: "alucard", version: "1.0.0" }, { instructions: INSTRUCTIONS });
+
+  s.registerResource(
+    "replay-chart",
+    CHART_URI,
+    { title: "Replay chart", description: "Charts a replay_strategy or run_research result in the chat", mimeType: CHART_MIME },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: CHART_MIME, text: CHART_HTML, _meta: { ui: { prefersBorder: false } } }] }),
+  );
 
   s.registerTool(
     "get_strategy_format",
@@ -94,6 +104,7 @@ export function makeServer(origin = "http://localhost:3000") {
         windows: z.union([z.boolean(), z.object({ windowDays: z.number().optional(), everyDays: z.number().optional() })]).optional().describe("true, or {windowDays, everyDays}; default 30-day windows every 7 days"),
         events: z.boolean().optional().describe("include every step the strategy ran"),
       },
+      _meta: CHART,
       annotations: READ,
     },
     async (args) => reply(await replay(bodyOf(args))),
@@ -117,6 +128,7 @@ export function makeServer(origin = "http://localhost:3000") {
         everyDays: z.number().int().optional().describe("1-30, default 7"),
         purpose: z.string().optional().describe("what the owner asked for, recorded in the report"),
       },
+      _meta: CHART,
       annotations: READ,
     },
     async (args) => reply(await research(bodyOf(args))),
