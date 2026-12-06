@@ -18,6 +18,9 @@ function Nav() {
           <span className="text-[15px] font-semibold tracking-tight">Alucard</span>
         </Link>
         <nav className="flex items-center gap-0.5">
+          <Link href="/agents" className="lo-navlink max-[380px]:hidden">
+            Agents
+          </Link>
           <Link href="/docs" className="lo-navlink max-[380px]:hidden">
             Docs
           </Link>
